@@ -59,6 +59,124 @@
   }
 }
 
+/* ───────── Mini-player (phones) ───────── */
+@media (max-width: 959px) and (orientation: portrait) {
+  /* Keeps the page from jumping when the player lifts out into the mini window. */
+  .player-slot {
+    aspect-ratio: 16 / 9;
+  }
+}
+.player-slot.mini .player-shell {
+  position: fixed;
+  right: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  width: min(58vw, 22rem);
+  z-index: 40;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  animation: mini-in 0.2s ease-out;
+}
+@keyframes mini-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.9);
+  }
+}
+.player-slot.mini .player {
+  border-radius: 0.7rem;
+}
+.player-slot.mini .osd,
+.player-slot.mini .overlay p,
+.player-slot.mini .overlay .btn {
+  display: none;
+}
+.mini-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.mini-expand {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: transparent;
+  border: 0;
+}
+.mini-close {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+/* ───────── Cast / share / voice ───────── */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+}
+.icon-btn.on {
+  color: var(--accent);
+}
+.cast-overlay {
+  background: radial-gradient(ellipse at center, rgba(255, 77, 94, 0.18), rgba(5, 6, 10, 0.94) 70%);
+  color: var(--text);
+}
+.now-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mic-btn {
+  flex-shrink: 0;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.55rem;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+}
+.mic-btn:hover {
+  color: var(--text);
+}
+.mic-btn.listening {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  animation: mic-pulse 1.2s ease-out infinite;
+}
+@keyframes mic-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 77, 94, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 0.9rem rgba(255, 77, 94, 0);
+  }
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(90vw, 28rem);
+  padding: 0.7rem 1.1rem;
+  border-radius: 999px;
+  background: rgba(20, 24, 33, 0.96);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 0.9rem;
+  text-align: center;
+  animation: osd-in 0.2s ease-out;
+}
+
 /* ───────── Buttons & small controls ───────── */
 .ghost-btn {
   background: var(--panel-2);

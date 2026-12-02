@@ -75,6 +75,10 @@ export function parseXmltv(
     const progs = byId.get(id);
     if (!progs?.length) continue;
     progs.sort((a, b) => a[0] - b[0]);
+    // Some guides give a programme a stop time past the next one's start: end it there instead.
+    for (let i = 0; i < progs.length - 1; i++) {
+      if (progs[i][1] > progs[i + 1][0]) progs[i][1] = progs[i + 1][0];
+    }
     const names = [id, ...[...m[2].matchAll(/<display-name[^>]*>([^<]*)<\/display-name>/g)].map((d) => decode(d[1]))];
     for (const n of names) {
       const key = normName(n);
@@ -92,10 +96,23 @@ export function nowNext(guide: Guide | null, name: string, tvgId?: string, at = 
   const idx = progs.findIndex((p) => p[0] <= at && at < p[1]);
   if (idx < 0) {
     const upcoming = progs.find((p) => p[0] > at);
-    return upcoming ? { now: null, next: upcoming, progress: 0 } : null;
+    return upcoming ? { now: null, next: upcoming, progress: null } : null;
   }
   const now = progs[idx];
-  return { now, next: progs[idx + 1] ?? null, progress: (at - now[0]) / (now[1] - now[0]) };
+  // Over 6 h usually means a broken stop time in the source: show only when it started.
+  const openEnded = now[1] - now[0] > LONGEST_SHOW;
+  return {
+    now,
+    next: progs[idx + 1] ?? null,
+    progress: openEnded ? null : (at - now[0]) / (now[1] - now[0]),
+  };
+}
+
+const LONGEST_SHOW = 6 * 3600;
+
+/** "9:30 PM – 10:00 PM", or "from 10:00 PM" when the end time isn't trustworthy. */
+export function fmtRange(p: Programme, progress: number | null) {
+  return progress === null ? `from ${fmtTime(p[0])}` : `${fmtTime(p[0])}–${fmtTime(p[1])}`;
 }
 
 export const fmtTime = (sec: number) =>

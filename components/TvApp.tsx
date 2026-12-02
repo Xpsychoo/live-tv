@@ -6,8 +6,11 @@ import StartScreen, { type RecentSource } from "./StartScreen";
 import Credit from "./Credit";
 import { parseM3U, playlistGuideUrl, proxied, type Channel } from "@/lib/m3u";
 import { PRESETS } from "@/lib/presets";
-import { fmtTime, nowNext, type Guide } from "@/lib/epg";
+import { fmtRange, fmtTime, normName, nowNext, type Guide } from "@/lib/epg";
 import { useHealth, type Health } from "@/lib/health";
+import { useCast } from "@/lib/cast";
+import { useVoice } from "@/lib/voice";
+import { AirPlayIcon, CastIcon, MicIcon, ShareIcon } from "./Icons";
 
 type Tab = "all" | "favorites" | "recent";
 type View = "list" | "grid";
@@ -151,7 +154,20 @@ export default function TvApp() {
   const playerRef = useRef<PlayerHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
   const { health, check, record, clearQueue } = useHealth();
+  const cast = useCast();
+  const [airplay, setAirplay] = useState(false);
+  const [mini, setMini] = useState(false);
+
+  // Short status messages ("Link copied", voice results…).
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  }, []);
 
   useEffect(() => {
     setFavorites(store.get("tv:favorites", []));
@@ -237,7 +253,8 @@ export default function TvApp() {
 
   /** Step 1 → 2: load what the user typed, then show the channel screen. */
   const openSource = useCallback(
-    async (rawUrl: string, label?: string) => {
+    /** channelUrl: start this channel (from a shared link) instead of the last-watched one. */
+    async (rawUrl: string, label?: string, channelUrl?: string) => {
       const url = rawUrl.trim();
       if (!/^https?:\/\/\S+$/i.test(url)) {
         setError("Please enter a full URL starting with http:// or https://");
@@ -282,9 +299,10 @@ export default function TvApp() {
           playChannel(ch);
           setGuide(null);
         } else {
-          // Resume the channel you were last watching from this playlist.
+          // A shared link's channel, otherwise the one you were last watching from this playlist.
           const last = store.get<LastWatched | null>("tv:last", null);
-          const resume = last?.source === url ? list.find((c) => c.url === last.channel.url) : undefined;
+          const wanted = channelUrl ?? (last?.source === url ? last.channel.url : undefined);
+          const resume = wanted ? list.find((c) => c.url === wanted) : undefined;
           setCurrent(resume ?? null);
 
           setGuide(null);
@@ -321,12 +339,13 @@ export default function TvApp() {
     [rememberSource, playChannel, clearQueue]
   );
 
-  // A link with ?src=<playlist url> skips the URL screen.
+  // A link with ?src=<playlist url>[&ch=<channel url>] skips the URL screen (shared links).
   useEffect(() => {
-    const src = new URLSearchParams(location.search).get("src");
+    const params = new URLSearchParams(location.search);
+    const src = params.get("src");
     if (src) {
       history.replaceState(null, "", location.pathname);
-      openSource(src);
+      openSource(src, undefined, params.get("ch") ?? undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -441,6 +460,80 @@ export default function TvApp() {
     if (previousRef.current) playChannel(previousRef.current);
   }, [playChannel]);
 
+  /** Share sheet on phones; copies the link where sharing isn't available. */
+  const shareChannel = useCallback(
+    async (c: Channel) => {
+      const params = new URLSearchParams({ src: sourceRef.current.url || c.url });
+      if (c.url !== sourceRef.current.url) params.set("ch", c.url);
+      const url = `${location.origin}/?${params}`;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: `${c.name} · Live TV`, text: `Watch ${c.name} live`, url });
+          return;
+        } catch (e) {
+          if ((e as Error).name === "AbortError") return; // user closed the share sheet
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        notify("Link copied. Paste it anywhere to share");
+      } catch {
+        notify("Couldn't copy the link");
+      }
+    },
+    [notify]
+  );
+
+  /** Voice: "channel 12" tunes by number; a name searches and plays the best match. */
+  const onVoice = useCallback(
+    (raw: string) => {
+      const text = raw.trim().replace(/[.?!]+$/, "");
+      const num = text.match(/^(?:channel|number|ch\.?)?\s*(\d{1,5})$/i);
+      if (num) {
+        tuneTo(Number(num[1]));
+        return;
+      }
+      setTab("all");
+      setGroup("");
+      setQuery(text);
+      const key = normName(text);
+      const best =
+        key &&
+        (channels.find((c) => normName(c.name) === key) ?? channels.find((c) => normName(c.name).startsWith(key)));
+      if (best) {
+        playChannel(best);
+        notify(`🎤 “${text}” → ${best.name}`);
+      } else {
+        notify(`🎤 Searching “${text}”`);
+      }
+    },
+    [channels, playChannel, tuneTo, notify]
+  );
+  const voice = useVoice(onVoice, notify);
+
+  // Casting: send the current channel to the TV whenever it changes.
+  const castDevice = cast.device;
+  const castLoad = cast.load;
+  useEffect(() => {
+    if (!castDevice || !current) return;
+    castLoad(current).then((ok) => {
+      if (!ok) notify("This channel couldn't be cast");
+    });
+  }, [castDevice, current, castLoad, notify]);
+
+  // Phones: when the player scrolls out of view, float it as a mini-player.
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (phase !== "browse" || !slot) return;
+    const narrow = window.matchMedia("(max-width: 959px)");
+    const io = new IntersectionObserver(
+      ([e]) => setMini(narrow.matches && e.intersectionRatio < 0.4 && e.boundingClientRect.top < 0),
+      { threshold: [0, 0.4, 1] }
+    );
+    io.observe(slot);
+    return () => io.disconnect();
+  }, [phase]);
+
   // Keyboard and TV-remote shortcuts on the channel screen.
   const digitsRef = useRef("");
   digitsRef.current = digits;
@@ -488,6 +581,8 @@ export default function TvApp() {
         showOsd(6000);
       } else if (e.key === "p" || e.key === "P") {
         playerRef.current?.togglePip();
+      } else if ((e.key === "v" || e.key === "V") && voice.supported) {
+        voice.toggle();
       } else if (e.key === "/") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -495,7 +590,7 @@ export default function TvApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, filtered, current, playChannel, tuneTo, lastChannel, showOsd]);
+  }, [phase, filtered, current, playChannel, tuneTo, lastChannel, showOsd, voice]);
 
   // Arrow-key / D-pad movement through the list or grid.
   const onListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
@@ -556,14 +651,31 @@ export default function TvApp() {
 
       <main className={`layout ${view === "grid" ? "grid-mode" : ""}`}>
         <section className="stage">
+          <div ref={slotRef} className={`player-slot ${mini && current ? "mini" : ""}`}>
           <Player
             ref={playerRef}
             channel={current}
             alwaysProxy={alwaysProxy}
             ambient={ambient}
+            castingTo={cast.device}
+            onStopCast={cast.stop}
+            mini={mini && Boolean(current)}
             onTracks={setTracks}
             onResult={onPlayResult}
+            onAirPlay={setAirplay}
           >
+            {mini && current && (
+              <div className="mini-controls">
+                <button
+                  className="mini-expand"
+                  onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                  aria-label="Back to the full player"
+                />
+                <button className="mini-close" onClick={() => setCurrent(null)} aria-label="Stop and close">
+                  ✕
+                </button>
+              </div>
+            )}
             {(osdVisible || digits) && (
               <div className="osd" aria-live="polite">
                 {digits ? (
@@ -584,7 +696,7 @@ export default function TvApp() {
                       {epg?.now ? (
                         <div className="osd-epg">
                           <span>
-                            {fmtTime(epg.now[0])}–{fmtTime(epg.now[1])} · {epg.now[2]}
+                            {fmtRange(epg.now, epg.progress)} · {epg.now[2]}
                           </span>
                           {epg.next && (
                             <span className="osd-next">
@@ -601,6 +713,7 @@ export default function TvApp() {
               </div>
             )}
           </Player>
+          </div>
 
           <div className="now">
             {current ? (
@@ -618,12 +731,10 @@ export default function TvApp() {
                           <div className="epg-now">
                             <span className="epg-label">Now</span>
                             <span className="epg-title">{epg.now[2]}</span>
-                            <span className="epg-time">
-                              {fmtTime(epg.now[0])}–{fmtTime(epg.now[1])}
-                            </span>
+                            <span className="epg-time">{fmtRange(epg.now, epg.progress)}</span>
                           </div>
                         )}
-                        {epg.now && (
+                        {epg.now && epg.progress !== null && (
                           <div className="epg-bar">
                             <span style={{ width: `${Math.min(100, Math.max(0, epg.progress * 100))}%` }} />
                           </div>
@@ -690,6 +801,24 @@ export default function TvApp() {
                       ⧉
                     </button>
                   )}
+                  {(cast.available || cast.device) && (
+                    <button
+                      className={`icon-btn ${cast.device ? "on" : ""}`}
+                      onClick={cast.device ? cast.stop : cast.start}
+                      aria-label={cast.device ? `Stop casting to ${cast.device}` : "Cast to TV"}
+                      title={cast.device ? `Casting to ${cast.device}` : "Cast to TV"}
+                    >
+                      <CastIcon />
+                    </button>
+                  )}
+                  {airplay && (
+                    <button className="icon-btn" onClick={() => playerRef.current?.showAirPlay()} aria-label="AirPlay" title="AirPlay">
+                      <AirPlayIcon />
+                    </button>
+                  )}
+                  <button className="icon-btn" onClick={() => shareChannel(current)} aria-label="Share channel" title="Share">
+                    <ShareIcon />
+                  </button>
                   <button
                     className={`star ${favSet.has(current.url) ? "on" : ""}`}
                     onClick={() => toggleFavorite(current)}
@@ -724,7 +853,7 @@ export default function TvApp() {
           </div>
           <p className="hint">
             Keys: arrows move · Enter plays · 0–9 type a channel number · CH+/CH− or PgUp/PgDn · L last channel · I info · P
-            picture-in-picture · F fullscreen · / search
+            picture-in-picture · F fullscreen · / search · V voice
           </p>
           <Credit className="stage-credit" />
         </section>
@@ -756,7 +885,7 @@ export default function TvApp() {
                 ref={searchRef}
                 className="input"
                 type="search"
-                placeholder="Search name or number…"
+                placeholder={voice.listening ? "Listening… say a channel name or number" : "Search name or number…"}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -766,6 +895,16 @@ export default function TvApp() {
                   }
                 }}
               />
+              {voice.supported && (
+                <button
+                  className={`mic-btn ${voice.listening ? "listening" : ""}`}
+                  onClick={voice.toggle}
+                  aria-label={voice.listening ? "Stop listening" : "Voice search"}
+                  title="Voice search (V)"
+                >
+                  <MicIcon />
+                </button>
+              )}
               <div className="view-toggle" role="group" aria-label="Layout">
                 <button className={view === "list" ? "on" : ""} onClick={() => setting("tv:view", setView)("list")} aria-label="List view" title="List">
                   ☰
@@ -871,6 +1010,11 @@ export default function TvApp() {
           </ul>
         </aside>
       </main>
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

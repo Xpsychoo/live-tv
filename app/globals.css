@@ -408,11 +408,9 @@ code {
   flex-direction: column;
 }
 
-/* Phones: player sticks to the top, full width; the list scrolls under it. */
+/* Phones: full-width player; when it scrolls away it floats as a mini-player (features.css). */
 .stage {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  position: relative;
   background: var(--bg);
 }
 

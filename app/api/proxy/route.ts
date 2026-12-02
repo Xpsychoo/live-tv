@@ -28,8 +28,9 @@ export async function GET(req: NextRequest) {
   const ua = params.get("ua") ?? undefined;
 
   // Only serve this app's own pages, so other sites can't hotlink the proxy.
+  // Exception: Google's Chromecast receiver (served from gstatic.com) when casting.
   const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin" && site !== "none") {
+  if (site && site !== "same-origin" && site !== "none" && !isCastReceiver(req.headers.get("origin"))) {
     return text("Forbidden", 403);
   }
 
@@ -89,6 +90,16 @@ export async function GET(req: NextRequest) {
   }
   out.set("Cache-Control", upstream.ok ? "public, max-age=30" : "no-store");
   return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+function isCastReceiver(origin: string | null) {
+  if (!origin) return false;
+  try {
+    const host = new URL(origin).hostname;
+    return host === "www.gstatic.com" || host.endsWith(".gstatic.com");
+  } catch {
+    return false;
+  }
 }
 
 export function OPTIONS() {

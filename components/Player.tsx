@@ -25,6 +25,7 @@ export type PlayerHandle = {
   setLevel: (i: number) => void;
   setAudio: (i: number) => void;
   togglePip: () => void;
+  showAirPlay: () => void;
 };
 export type PlayResult = "ok" | "down" | "blocked";
 
@@ -49,18 +50,54 @@ type Props = {
   channel: Channel | null;
   alwaysProxy: boolean;
   ambient: boolean;
+  /** Name of the TV we're casting to; local playback stops while set. */
+  castingTo?: string | null;
+  onStopCast?: () => void;
+  /** Compact floating mini-player (phones): hides the native controls. */
+  mini?: boolean;
   onTracks?: (t: Tracks) => void;
   onResult?: (url: string, r: PlayResult) => void;
+  onAirPlay?: (available: boolean) => void;
   children?: React.ReactNode;
   ref?: React.Ref<PlayerHandle>;
 };
 
-export default function Player({ channel, alwaysProxy, ambient, onTracks, onResult, children, ref }: Props) {
+type AirPlayVideo = HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void };
+
+/** Safari: play HLS natively, which is what AirPlay needs (it can't send hls.js/MSE video). */
+function preferNativeHls(video: HTMLVideoElement) {
+  return "WebKitPlaybackTargetAvailabilityEvent" in window && Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+}
+
+export default function Player({
+  channel,
+  alwaysProxy,
+  ambient,
+  castingTo,
+  onStopCast,
+  mini,
+  onTracks,
+  onResult,
+  onAirPlay,
+  children,
+  ref,
+}: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [retryKey, setRetryKey] = useState(0);
+  const onAirPlayRef = useRef(onAirPlay);
+  onAirPlayRef.current = onAirPlay;
+
+  // AirPlay (Safari): show our button only when an Apple TV / AirPlay speaker is around.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !("WebKitPlaybackTargetAvailabilityEvent" in window)) return;
+    const onAvail = (e: Event) => onAirPlayRef.current?.((e as Event & { availability: string }).availability === "available");
+    video.addEventListener("webkitplaybacktargetavailabilitychanged", onAvail);
+    return () => video.removeEventListener("webkitplaybacktargetavailabilitychanged", onAvail);
+  }, []);
 
   // Keep the latest callbacks without restarting playback when they change.
   const onTracksRef = useRef(onTracks);
@@ -92,6 +129,9 @@ export default function Player({ channel, alwaysProxy, ambient, onTracks, onResu
           v.webkitSetPresentationMode?.(v.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
         }
       },
+      showAirPlay() {
+        (videoRef.current as AirPlayVideo | null)?.webkitShowPlaybackTargetPicker?.();
+      },
     }),
     []
   );
@@ -118,7 +158,7 @@ export default function Player({ channel, alwaysProxy, ambient, onTracks, onResu
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !channel) return;
+    if (!video || !channel || castingTo) return;
 
     let cancelled = false;
     let triedProxy = false;
@@ -165,8 +205,9 @@ export default function Player({ channel, alwaysProxy, ambient, onTracks, onResu
       if (cancelled) return;
       teardown();
 
-      if (!HlsLib.isSupported()) {
-        playNative(src); // iOS Safari plays HLS natively.
+      // iOS has no MSE; on Safari, native HLS also enables AirPlay.
+      if (!HlsLib.isSupported() || preferNativeHls(video)) {
+        playNative(src);
         return;
       }
 
@@ -233,7 +274,7 @@ export default function Player({ channel, alwaysProxy, ambient, onTracks, onResu
       teardown();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, alwaysProxy, retryKey]);
+  }, [channel, alwaysProxy, retryKey, castingTo]);
 
   // Ambient glow: paint a tiny, blurred copy of the picture behind the player.
   useEffect(() => {
@@ -258,21 +299,32 @@ export default function Player({ channel, alwaysProxy, ambient, onTracks, onResu
     <div className="player-shell">
       {ambient && <canvas ref={canvasRef} className="ambient" width={32} height={18} aria-hidden />}
       <div className="player" id="tv-player" onDoubleClick={toggleFullscreen}>
-        <video ref={videoRef} controls playsInline autoPlay className="video" />
+        <video ref={videoRef} controls={!mini} playsInline autoPlay className="video" x-webkit-airplay="allow" />
         {children}
-        {!channel && (
+        {castingTo ? (
+          <div className="overlay cast-overlay">
+            <div className="overlay-icon">📡</div>
+            <p>
+              Casting <b>{channel?.name ?? "Live TV"}</b> to <b>{castingTo}</b>
+            </p>
+            <button className="btn" onClick={onStopCast}>
+              Stop casting
+            </button>
+          </div>
+        ) : null}
+        {!castingTo && !channel && (
           <div className="overlay">
             <div className="overlay-icon">📺</div>
             <p>Pick a channel to start watching</p>
           </div>
         )}
-        {channel && status.kind === "loading" && (
+        {!castingTo && channel && status.kind === "loading" && (
           <div className="overlay subtle">
             <div className="spinner" />
             <p>Tuning in{status.viaProxy ? " (via proxy)" : ""}…</p>
           </div>
         )}
-        {channel && status.kind === "error" && (
+        {!castingTo && channel && status.kind === "error" && (
           <div className="overlay">
             <div className="overlay-icon">⚠️</div>
             <p>{status.message}</p>
