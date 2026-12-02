@@ -1,0 +1,788 @@
+/* Mobile-first. Everything is sized in rem, so changing the root font size scales the whole UI:
+   phones 15px → desktop 16px → large monitors / TVs up to 20px. */
+:root {
+  --bg: #0b0d12;
+  --panel: #141821;
+  --panel-2: #1b2030;
+  --border: #262c3d;
+  --text: #e8ebf3;
+  --muted: #8b93a7;
+  --accent: #ff4d5e;
+  --accent-soft: rgba(255, 77, 94, 0.14);
+  --star: #ffc23d;
+  --radius: 0.8rem;
+  --gutter: 1rem;
+  --topbar-h: 3.5rem;
+  color-scheme: dark;
+}
+
+html {
+  font-size: 15px;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (min-width: 960px) {
+  html {
+    font-size: 16px;
+  }
+  :root {
+    --gutter: 1.25rem;
+  }
+}
+@media (min-width: 1600px) {
+  html {
+    font-size: 17px;
+  }
+}
+@media (min-width: 2200px) {
+  html {
+    font-size: 20px;
+  }
+}
+/* TVs (remote control, no mouse): bigger text and touch targets. */
+@media (pointer: none) {
+  html {
+    font-size: 19px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+body {
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+a {
+  color: var(--text);
+}
+
+code {
+  background: var(--panel-2);
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 0.9em;
+}
+
+/* Visible focus for keyboard and TV remotes. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (pointer: none) {
+  :focus-visible {
+    outline-width: 4px;
+  }
+}
+
+.input {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  min-width: 0;
+  width: 100%;
+  font-size: 1rem;
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.btn {
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.55rem;
+  padding: 0.65rem 1.1rem;
+  font-weight: 600;
+  color: #fff;
+  min-height: 2.75rem;
+}
+
+.btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.icon-btn {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 1.2rem;
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  border-radius: 0.5rem;
+}
+
+.icon-btn:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+
+.brand.big {
+  font-size: 1.3rem;
+}
+
+.brand-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0.25rem var(--accent-soft);
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 0.45rem transparent;
+  }
+}
+
+.spinner {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+.spinner.small {
+  display: inline-block;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  vertical-align: middle;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ───────── Step 1: URL screen ───────── */
+.start {
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: max(var(--gutter), env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right))
+    max(2rem, env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+  background: radial-gradient(ellipse at top, rgba(255, 77, 94, 0.12), transparent 60%), var(--bg);
+}
+
+.start-card {
+  width: 100%;
+  max-width: 46rem;
+  margin-top: clamp(0.5rem, 8vh, 6rem);
+}
+
+.start-title {
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  margin: 1.5rem 0 0.5rem;
+  line-height: 1.15;
+}
+
+.start-sub {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+  line-height: 1.55;
+}
+
+.start-form {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.start-input {
+  flex: 1;
+  font-size: 1.05rem;
+  padding: 0.9rem 1rem;
+}
+
+.start-btn {
+  min-width: 6rem;
+  font-size: 1.05rem;
+}
+
+.start-status {
+  margin-top: 0.9rem;
+  color: var(--muted);
+}
+
+.start-status.error {
+  color: #ff8a95;
+}
+
+.start-section {
+  margin-top: 2.25rem;
+}
+
+.start-section h2 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 0 0 0.75rem;
+}
+
+.recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.recent li {
+  display: flex;
+  align-items: center;
+  padding-right: 0.4rem;
+}
+
+.recent li + li {
+  border-top: 1px solid var(--border);
+}
+
+.recent-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.75rem 1rem;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+
+.recent-open:hover {
+  background: var(--panel-2);
+}
+
+.recent-label {
+  font-weight: 600;
+}
+
+.recent-meta {
+  color: var(--muted);
+  font-size: 0.8rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chips-group {
+  margin-bottom: 1rem;
+}
+
+.chips-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.45rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.chip {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.5rem 0.95rem;
+  font-size: 0.9rem;
+  min-height: 2.4rem;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.start-note {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 1.25rem;
+}
+
+/* ───────── Step 2: channel screen ───────── */
+.app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 max(var(--gutter), env(safe-area-inset-right)) 0 max(var(--gutter), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.back-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.8rem;
+  min-height: 2.5rem;
+  white-space: nowrap;
+}
+
+.back-btn:hover {
+  border-color: var(--accent);
+}
+
+.source {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.source-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Phones: player sticks to the top, full width; the list scrolls under it. */
+.stage {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+
+.player {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+
+.player:fullscreen {
+  aspect-ratio: auto;
+  width: 100vw;
+  height: 100vh;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #000;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  text-align: center;
+  padding: 1.25rem;
+  background: rgba(5, 6, 10, 0.86);
+  color: var(--muted);
+}
+
+.overlay.subtle {
+  background: rgba(5, 6, 10, 0.45);
+  pointer-events: none;
+}
+
+.overlay p {
+  margin: 0;
+  max-width: 28rem;
+}
+
+.overlay-icon {
+  font-size: 2.5rem;
+}
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem var(--gutter);
+  border-bottom: 1px solid var(--border);
+  min-height: 3.5rem;
+}
+
+.now-logo {
+  width: 2.6rem;
+  height: 2rem;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.now-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.now-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toggle,
+.hint {
+  display: none;
+}
+
+.star {
+  background: none;
+  border: 0;
+  font-size: 1.4rem;
+  color: #4a5168;
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  border-radius: 0.5rem;
+  line-height: 1;
+}
+
+.star.on {
+  color: var(--star);
+}
+
+.star.small {
+  font-size: 1.05rem;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  flex: 1;
+}
+
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.tab {
+  flex: 1;
+  background: none;
+  border: 0;
+  padding: 0.8rem 0.3rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+}
+
+.tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.filters {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem var(--gutter);
+  border-bottom: 1px solid var(--border);
+}
+
+.filters .input {
+  flex: 1;
+}
+
+.notice {
+  padding: 1rem var(--gutter);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0.5rem max(1rem, env(safe-area-inset-bottom));
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+}
+
+.row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem;
+  min-height: 3.2rem;
+  background: none;
+  border: 0;
+  border-radius: 0.55rem;
+  text-align: left;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--panel-2);
+}
+
+.row.active {
+  background: var(--accent-soft);
+}
+
+.logo {
+  width: 2.8rem;
+  height: 2rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: #0f121a;
+  border-radius: 0.4rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.row-title,
+.row-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-title {
+  font-weight: 600;
+  font-size: 0.93rem;
+}
+
+.row-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.live-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 0.3rem;
+  padding: 0.15rem 0.4rem;
+}
+
+.sentinel {
+  height: 2.5rem;
+}
+
+/* Phones in landscape: player and list side by side, filling the screen. */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 959px) {
+  :root {
+    --topbar-h: 2.75rem;
+  }
+  .back-text {
+    display: none;
+  }
+  .layout {
+    flex: none;
+    flex-direction: row;
+    height: calc(100dvh - var(--topbar-h));
+  }
+  .stage {
+    position: static;
+    flex: 0 0 58%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    background: #000;
+  }
+  .player {
+    max-height: calc(100dvh - var(--topbar-h) - 3.5rem);
+  }
+  .now {
+    background: var(--bg);
+  }
+  .sidebar {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+  }
+  .filters {
+    flex-direction: column;
+  }
+}
+
+/* Very narrow phones */
+@media (max-width: 380px) {
+  .back-text {
+    display: none;
+  }
+  .filters {
+    flex-direction: column;
+  }
+}
+
+/* Tablets, laptops, PCs, TVs: player on the left, scrollable channel list on the right. */
+@media (min-width: 960px) {
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 28vw, 30rem);
+    gap: var(--gutter);
+    padding: var(--gutter);
+    flex: none;
+    height: calc(100dvh - var(--topbar-h));
+    min-height: 32rem;
+  }
+  .stage {
+    position: static;
+    background: none;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .player {
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    /* Keep 16:9 but never taller than the screen allows. */
+    max-height: calc(100dvh - var(--topbar-h) - 9rem);
+    margin: 0 auto;
+    width: min(100%, calc((100dvh - var(--topbar-h) - 9rem) * 16 / 9));
+  }
+  .player:fullscreen {
+    max-height: none;
+    width: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+  .now {
+    margin-top: 0.85rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .toggle {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.75rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+    cursor: pointer;
+  }
+  .hint {
+    display: block;
+    color: var(--muted);
+    font-size: 0.78rem;
+    opacity: 0.75;
+    margin: 0.5rem 0 0;
+  }
+  .sidebar {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    min-height: 0;
+  }
+  .filters {
+    flex-direction: column;
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* Touch devices have no keyboard shortcuts to show. */
+@media (hover: none) and (pointer: coarse) {
+  .hint {
+    display: none;
+  }
+}

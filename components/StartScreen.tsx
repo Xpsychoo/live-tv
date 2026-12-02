@@ -1,0 +1,114 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { PRESETS } from "@/lib/presets";
+
+export type RecentSource = { url: string; label: string; count: number; at: number };
+
+type Props = {
+  loading: boolean;
+  error: string | null;
+  recent: RecentSource[];
+  onOpen: (url: string, label?: string) => void;
+  onForget: (url: string) => void;
+};
+
+export default function StartScreen({ loading, error, recent, onOpen, onForget }: Props) {
+  const [url, setUrl] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const sections = [...new Set(PRESETS.map((p) => p.section))];
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  return (
+    <div className="start">
+      <div className="start-card">
+        <div className="brand big">
+          <span className="brand-dot" />
+          Live TV
+        </div>
+        <h1 className="start-title">Open network stream</h1>
+        <p className="start-sub">
+          Enter a playlist URL (<code>.m3u</code>) to browse its channels, or a single stream URL (<code>.m3u8</code>) to play it
+          right away. It works like VLC's <em>Media → Open Network Stream</em>.
+        </p>
+
+        <form
+          className="start-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onOpen(url);
+          }}
+        >
+          <input
+            ref={inputRef}
+            className="input start-input"
+            type="url"
+            inputMode="url"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="https://iptv-org.github.io/iptv/index.m3u"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            disabled={loading}
+            aria-label="Playlist or stream URL"
+          />
+          <button className="btn start-btn" type="submit" disabled={loading || !url.trim()}>
+            {loading ? <span className="spinner small" /> : "Open"}
+          </button>
+        </form>
+
+        {loading && <div className="start-status">Loading channels…</div>}
+        {error && <div className="start-status error">{error}</div>}
+
+        {recent.length > 0 && (
+          <section className="start-section">
+            <h2>Recent</h2>
+            <ul className="recent">
+              {recent.map((r) => (
+                <li key={r.url}>
+                  <button className="recent-open" onClick={() => onOpen(r.url, r.label)} disabled={loading}>
+                    <span className="recent-label">{r.label}</span>
+                    <span className="recent-meta">
+                      {r.count > 1 ? `${r.count} channels · ` : ""}
+                      {r.url}
+                    </span>
+                  </button>
+                  <button className="icon-btn" onClick={() => onForget(r.url)} aria-label={`Remove ${r.label}`}>
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="start-section">
+          <h2>No URL? Try a free playlist</h2>
+          {sections.map((s) => (
+            <div key={s} className="chips-group">
+              <div className="chips-label">{s}</div>
+              <div className="chips">
+                {PRESETS.filter((p) => p.section === s).map((p) => (
+                  <button key={p.url} className="chip" onClick={() => onOpen(p.url, p.label)} disabled={loading}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <p className="start-note">
+            Free playlists come from{" "}
+            <a href="https://github.com/iptv-org/iptv" target="_blank" rel="noreferrer">
+              iptv-org
+            </a>
+            , which lists publicly available channels.
+          </p>
+        </section>
+      </div>
+    </div>
+  );
+}

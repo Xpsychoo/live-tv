@@ -1,0 +1,123 @@
+import { NextRequest } from "next/server";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const DEFAULT_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+};
+
+/**
+ * Stream proxy. It lets the browser play streams it would otherwise block:
+ *  - http:// streams on an https:// site (mixed content)
+ *  - servers without CORS headers
+ *  - streams that need a specific Referer / User-Agent (#EXTVLCOPT in the playlist)
+ * HLS manifests are rewritten so every segment and sub-playlist also goes through here.
+ */
+export async function GET(req: NextRequest) {
+  const params = req.nextUrl.searchParams;
+  const target = params.get("url");
+  const ref = params.get("ref") ?? undefined;
+  const ua = params.get("ua") ?? undefined;
+
+  // Only serve this app's own pages, so other sites can't hotlink the proxy.
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") {
+    return text("Forbidden", 403);
+  }
+
+  if (!target) return text("Missing ?url=", 400);
+
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return text("Invalid url", 400);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return text("Only http(s) urls", 400);
+  if (isPrivateHost(url.hostname)) return text("Host not allowed", 403);
+
+  const headers: Record<string, string> = { "User-Agent": ua || DEFAULT_UA, Accept: "*/*" };
+  if (ref) {
+    headers["Referer"] = ref;
+    try {
+      headers["Origin"] = new URL(ref).origin;
+    } catch {}
+  }
+  const range = req.headers.get("range");
+  if (range) headers["Range"] = range;
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(url, { headers, redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(20000) });
+  } catch (err) {
+    return text(`Upstream fetch failed: ${(err as Error).message}`, 502);
+  }
+
+  const finalUrl = upstream.url || url.href;
+  const contentType = upstream.headers.get("content-type") ?? "";
+  const maybeManifest =
+    /mpegurl|m3u/i.test(contentType) || /\.m3u8?($|\?)/i.test(new URL(finalUrl).pathname + new URL(finalUrl).search);
+
+  if (maybeManifest && upstream.ok) {
+    const body = await upstream.text();
+    const isHls = body.includes("#EXT-X-");
+    return new Response(isHls ? rewriteManifest(body, finalUrl, ref, ua) : body, {
+      status: upstream.status,
+      headers: {
+        ...CORS,
+        "Content-Type": isHls ? "application/vnd.apple.mpegurl" : "audio/x-mpegurl; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const out = new Headers(CORS);
+  for (const h of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+    const v = upstream.headers.get(h);
+    if (v) out.set(h, v);
+  }
+  out.set("Cache-Control", upstream.ok ? "public, max-age=30" : "no-store");
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}
+
+function rewriteManifest(body: string, base: string, ref?: string, ua?: string) {
+  const wrap = (u: string) => {
+    const abs = new URL(u, base).href;
+    const p = new URLSearchParams({ url: abs });
+    if (ref) p.set("ref", ref);
+    if (ua) p.set("ua", ua);
+    return `/api/proxy?${p.toString()}`;
+  };
+  return body
+    .split(/\r?\n/)
+    .map((line) => {
+      const t = line.trim();
+      if (!t) return line;
+      if (t.startsWith("#")) return line.replace(/URI="([^"]+)"/g, (_, u) => `URI="${wrap(u)}"`);
+      return wrap(t);
+    })
+    .join("\n");
+}
+
+function isPrivateHost(host: string) {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local")) return true;
+  if (h === "::1" || h === "0.0.0.0" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80")) return true;
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function text(msg: string, status: number) {
+  return new Response(msg, { status, headers: { ...CORS, "Content-Type": "text/plain" } });
+}
