@@ -2,6 +2,7 @@ package com.ajaychoudhary.livetv;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -26,6 +27,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
+    private int orientationBeforeFullscreen = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -49,7 +51,7 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        s.setUserAgentString(s.getUserAgentString() + " LiveTVApp/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " LiveTVApp/1.1");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -80,6 +82,9 @@ public class MainActivity extends Activity {
                 }
                 fullscreenView = view;
                 fullscreenCallback = callback;
+                // Phones: turn to landscape for fullscreen video (either way round, following the sensor).
+                orientationBeforeFullscreen = getRequestedOrientation();
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                 root.addView(view, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 web.setVisibility(View.GONE);
@@ -104,6 +109,7 @@ public class MainActivity extends Activity {
         web.setVisibility(View.VISIBLE);
         if (fullscreenCallback != null) fullscreenCallback.onCustomViewHidden();
         fullscreenCallback = null;
+        setRequestedOrientation(orientationBeforeFullscreen);
         web.requestFocus();
         hideSystemUi();
     }

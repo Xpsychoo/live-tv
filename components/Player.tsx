@@ -18,6 +18,25 @@ export function toggleFullscreen() {
   }
 }
 
+type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
+
+/**
+ * Phones: turn to landscape while the player is fullscreen (our button or the video's own),
+ * and back afterwards. Browsers only allow the lock in fullscreen; the Android app rotates natively.
+ */
+export function useLandscapeFullscreen() {
+  useEffect(() => {
+    const o = screen.orientation as LockableOrientation | undefined;
+    if (!o?.lock || !matchMedia("(pointer: coarse)").matches || /LiveTVApp/.test(navigator.userAgent)) return;
+    const onChange = () => {
+      if (document.fullscreenElement) o.lock?.("landscape").catch(() => {});
+      else o.unlock?.();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+}
+
 export type TrackOption = { index: number; label: string };
 /** level / audio: selected index; level -1 = automatic. playingLevel: what Auto is currently showing. */
 export type Tracks = { levels: TrackOption[]; level: number; playingLevel: number; audio: TrackOption[]; audioTrack: number };

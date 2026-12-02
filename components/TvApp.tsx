@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, type PlayerHandle, type Tracks } from "./Player";
+import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, useLandscapeFullscreen, type PlayerHandle, type Tracks } from "./Player";
 import StartScreen, { type RecentSource } from "./StartScreen";
 import Credit from "./Credit";
 import { parseM3U, playlistGuideUrl, proxied, type Channel } from "@/lib/m3u";
@@ -484,6 +484,7 @@ export default function TvApp() {
   );
   const voice = useVoice(onVoice, notify);
   useSpatialNav();
+  useLandscapeFullscreen();
 
   // Casting: send the current channel to the TV whenever it changes.
   const castDevice = cast.device;
