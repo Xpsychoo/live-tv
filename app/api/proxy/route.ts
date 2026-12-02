@@ -16,7 +16,7 @@ const CORS = {
  * Stream proxy. It lets the browser play streams it would otherwise block:
  *  - http:// streams on an https:// site (mixed content)
  *  - servers without CORS headers
- *  - streams that need a specific Referer / User-Agent (#EXTVLCOPT in the playlist)
+ *  - streams that need a specific Referer / User-Agent (set by the playlist)
  * HLS manifests are rewritten so every segment and sub-playlist also goes through here.
  */
 export async function GET(req: NextRequest) {

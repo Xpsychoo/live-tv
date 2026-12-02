@@ -1,10 +1,10 @@
 # Live TV
 
-A Next.js web app that plays live TV from any M3U/IPTV playlist, the same way you would in VLC. It comes with ready-made playlists from [iptv-org](https://github.com/iptv-org/iptv), which lists publicly available free-to-air channels.
+A Next.js web app that plays live TV from any M3U/IPTV playlist. It comes with ready-made playlists from [iptv-org](https://github.com/iptv-org/iptv), which lists publicly available free-to-air channels.
 
 ## How it works
 
-1. **Open network stream:** the app starts by asking for a URL, like VLC's *Media → Open Network Stream*. Enter a playlist (`.m3u`) or a single stream (`.m3u8`). Recently opened URLs and a set of free iptv-org playlists are listed below the box.
+1. **Open network stream:** the app starts by asking for a URL. Enter a playlist (`.m3u`) or a single stream (`.m3u8`). Recently opened URLs and a set of free iptv-org playlists are listed below the box.
 2. **Watch:** the channel list appears next to the player. Use **Change source**, or the browser, phone or TV-remote Back button, to return to step 1.
 
 The address bar stays clean (`/`) while you watch. A link like `https://your-site.netlify.app/?src=<playlist url>` still opens that playlist directly; the `?src=` part is removed from the address bar once it loads.
@@ -25,7 +25,7 @@ The address bar stays clean (`/`) while you watch. A link like `https://your-sit
 - `/api/proxy` server route that makes more channels playable in the browser:
   - `http://` streams on the `https://` site (browsers block mixed content)
   - stream servers that don't send CORS headers
-  - streams that need a specific Referer or User-Agent (`#EXTVLCOPT` lines)
+  - streams that need a specific Referer or User-Agent (set by the playlist)
 
   HLS manifests are rewritten so that segments also go through the proxy. Playback tries a direct connection first and falls back to the proxy automatically.
 

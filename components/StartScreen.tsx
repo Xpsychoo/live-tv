@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PRESETS } from "@/lib/presets";
+import Credit from "./Credit";
 
 export type RecentSource = { url: string; label: string; count: number; at: number };
 
@@ -43,7 +44,7 @@ export default function StartScreen({ loading, error, recent, resume, onOpen, on
         <h1 className="start-title">Open network stream</h1>
         <p className="start-sub">
           Enter a playlist URL (<code>.m3u</code>) to browse its channels, or a single stream URL (<code>.m3u8</code>) to play it
-          right away. It works like VLC's <em>Media → Open Network Stream</em>.
+          right away.
         </p>
 
         <form
@@ -139,6 +140,8 @@ export default function StartScreen({ loading, error, recent, resume, onOpen, on
             , which lists publicly available channels.
           </p>
         </section>
+
+        <Credit className="start-credit" />
       </div>
     </div>
   );

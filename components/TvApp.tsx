@@ -3,6 +3,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, type PlayerHandle, type Tracks } from "./Player";
 import StartScreen, { type RecentSource } from "./StartScreen";
+import Credit from "./Credit";
 import { parseM3U, playlistGuideUrl, proxied, type Channel } from "@/lib/m3u";
 import { PRESETS } from "@/lib/presets";
 import { fmtTime, nowNext, type Guide } from "@/lib/epg";
@@ -725,6 +726,7 @@ export default function TvApp() {
             Keys: arrows move · Enter plays · 0–9 type a channel number · CH+/CH− or PgUp/PgDn · L last channel · I info · P
             picture-in-picture · F fullscreen · / search
           </p>
+          <Credit className="stage-credit" />
         </section>
 
         <aside className="sidebar">
@@ -859,7 +861,13 @@ export default function TvApp() {
                 </li>
               );
             })}
-            {visible < filtered.length && <li ref={sentinel} className="sentinel" />}
+            {visible < filtered.length ? (
+              <li ref={sentinel} className="sentinel" />
+            ) : (
+              <li className="list-credit">
+                <Credit />
+              </li>
+            )}
           </ul>
         </aside>
       </main>

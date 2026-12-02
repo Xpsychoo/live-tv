@@ -11,7 +11,7 @@ export type Channel = {
 
 const ATTR_RE = /([\w-]+)="([^"]*)"/g;
 
-/** Parse an extended M3U playlist (the format VLC and iptv-org use). */
+/** Parse an extended M3U playlist (the format iptv-org uses). */
 export function parseM3U(text: string): Channel[] {
   const lines = text.split(/\r?\n/);
   const channels: Channel[] = [];
