@@ -1,15 +1,22 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import Player, { toggleFullscreen } from "./Player";
+import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, type PlayerHandle, type Tracks } from "./Player";
 import StartScreen, { type RecentSource } from "./StartScreen";
-import { parseM3U, proxied, type Channel } from "@/lib/m3u";
+import { parseM3U, playlistGuideUrl, proxied, type Channel } from "@/lib/m3u";
 import { PRESETS } from "@/lib/presets";
+import { fmtTime, nowNext, type Guide } from "@/lib/epg";
+import { useHealth, type Health } from "@/lib/health";
 
 type Tab = "all" | "favorites" | "recent";
-type Saved = { name: string; url: string; logo?: string; groups: string[]; referrer?: string; userAgent?: string };
+type View = "list" | "grid";
+type Saved = { name: string; url: string; logo?: string; groups: string[]; tvgId?: string; referrer?: string; userAgent?: string };
+export type LastWatched = { source: string; sourceLabel: string; channel: Saved };
+
+type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
 const PAGE = 120;
+const INDIAN_LANGS = ["hin", "tam", "tel", "ben", "pan", "mar", "guj", "kan", "mal", "urd", "ori"];
 
 const store = {
   get<T>(key: string, fallback: T): T {
@@ -38,6 +45,7 @@ const toSaved = (c: Channel): Saved => ({
   url: c.url,
   logo: c.logo,
   groups: c.groups,
+  tvgId: c.tvgId,
   referrer: c.referrer,
   userAgent: c.userAgent,
 });
@@ -55,8 +63,53 @@ function labelFor(url: string) {
   }
 }
 
+/** Which free guides to load for a playlist URL. */
+function guideCountries(url: string) {
+  const country = url.match(/\/countries\/([a-z]{2})\.m3u/i)?.[1]?.toLowerCase();
+  if (country) return [country];
+  const lang = url.match(/\/languages\/([a-z]{3})\.m3u/i)?.[1]?.toLowerCase();
+  if (lang && INDIAN_LANGS.includes(lang)) return ["in"];
+  return ["in", "us", "uk"];
+}
+
+/** Move focus to the nearest .nav-item in a direction (works for both list and grid layouts). */
+function moveFocus(container: HTMLElement, dir: "up" | "down" | "left" | "right") {
+  const cur = document.activeElement as HTMLElement | null;
+  if (!cur) return false;
+  const r = cur.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  let best: HTMLElement | null = null;
+  let bestScore = Infinity;
+  for (const el of container.querySelectorAll<HTMLElement>(".nav-item")) {
+    if (el === cur) continue;
+    const b = el.getBoundingClientRect();
+    const dx = b.left + b.width / 2 - cx;
+    const dy = b.top + b.height / 2 - cy;
+    const primary = dir === "down" ? dy : dir === "up" ? -dy : dir === "right" ? dx : -dx;
+    if (primary <= 2) continue;
+    const cross = dir === "up" || dir === "down" ? Math.abs(dx) : Math.abs(dy);
+    const score = primary + cross * 2.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
+    }
+  }
+  if (!best) return false;
+  best.focus();
+  return true;
+}
+
+const HEALTH_LABEL: Record<Health, string> = {
+  ok: "Online",
+  down: "Offline",
+  blocked: "Refused, possibly geo-blocked",
+  checking: "Checking…",
+};
+
 export default function TvApp() {
   const [phase, setPhase] = useState<"start" | "browse">("start");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [sourceLabel, setSourceLabel] = useState("");
   const [channels, setChannels] = useState<Channel[]>([]);
   const [loading, setLoading] = useState(false);
@@ -69,20 +122,83 @@ export default function TvApp() {
   const [visible, setVisible] = useState(PAGE);
 
   const [current, setCurrent] = useState<Channel | null>(null);
+  const previousRef = useRef<Channel | null>(null);
   const [favorites, setFavorites] = useState<Saved[]>([]);
   const [recent, setRecent] = useState<Saved[]>([]);
   const [sources, setSources] = useState<RecentSource[]>([]);
-  const [alwaysProxy, setAlwaysProxy] = useState(false);
+  const [lastWatched, setLastWatched] = useState<LastWatched | null>(null);
 
+  // Settings
+  const [alwaysProxy, setAlwaysProxy] = useState(false);
+  const [ambient, setAmbient] = useState(true);
+  const [hideOffline, setHideOffline] = useState(false);
+  const [view, setView] = useState<View>("list");
+
+  const [guide, setGuide] = useState<Guide | null>(null);
+  const [, setClock] = useState(0);
+  const [tracks, setTracks] = useState<Tracks>(EMPTY_TRACKS);
+  const [canPip, setCanPip] = useState(false);
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+
+  // On-screen display: channel banner + typed channel number.
+  const [osdVisible, setOsdVisible] = useState(false);
+  const [digits, setDigits] = useState("");
+  const [osdMessage, setOsdMessage] = useState<string | null>(null);
+  const osdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const digitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const playerRef = useRef<PlayerHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const { health, check, record, clearQueue } = useHealth();
 
   useEffect(() => {
     setFavorites(store.get("tv:favorites", []));
     setRecent(store.get("tv:recent", []));
     setSources(store.get("tv:sources", []));
+    setLastWatched(store.get("tv:last", null));
     setAlwaysProxy(store.get("tv:alwaysProxy", false));
+    setAmbient(store.get("tv:ambient", true));
+    setHideOffline(store.get("tv:hideOffline", false));
+    setView(store.get("tv:view", "list"));
+    setCanPip(pipSupported());
   }, []);
+
+  // Installable app: service worker + the browser's install prompt.
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallEvent(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setInstallEvent(null);
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const install = useCallback(async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    await installEvent.userChoice.catch(() => null);
+    setInstallEvent(null);
+  }, [installEvent]);
+
+  // Refresh "now playing" in the guide every 30 s.
+  useEffect(() => {
+    const id = setInterval(() => setClock((n) => n + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
+
+  const setting = <T,>(key: string, setter: (v: T) => void) => (v: T) => {
+    setter(v);
+    store.set(key, v);
+  };
 
   const rememberSource = useCallback((src: RecentSource) => {
     setSources((prev) => {
@@ -100,12 +216,22 @@ export default function TvApp() {
     });
   }, []);
 
-  const addRecent = useCallback((c: Channel) => {
+  const sourceRef = useRef({ url: "", label: "" });
+  sourceRef.current = { url: sourceUrl, label: sourceLabel };
+
+  const playChannel = useCallback((c: Channel) => {
+    setCurrent((prev) => {
+      if (prev && prev.url !== c.url) previousRef.current = prev;
+      return c;
+    });
     setRecent((prev) => {
       const next = [toSaved(c), ...prev.filter((p) => p.url !== c.url)].slice(0, 30);
       store.set("tv:recent", next);
       return next;
     });
+    const last: LastWatched = { source: sourceRef.current.url, sourceLabel: sourceRef.current.label, channel: toSaved(c) };
+    store.set("tv:last", last);
+    setLastWatched(last);
   }, []);
 
   /** Step 1 → 2: load what the user typed, then show the channel screen. */
@@ -119,8 +245,9 @@ export default function TvApp() {
       setLoading(true);
       setError(null);
       try {
-        let list: Channel[];
+        let list: Channel[] = [];
         let single = false;
+        let tvgUrl: string | undefined;
 
         if (/\.(mp4|ts|mkv|webm|mpd)($|\?)/i.test(url)) {
           single = true;
@@ -134,39 +261,66 @@ export default function TvApp() {
           }
           // A URL with #EXT-X- tags is one HLS stream, not a channel list.
           single = text.includes("#EXT-X-");
-          list = single ? [] : parseM3U(text);
-          if (!single && !list.length) throw new Error("no channels were found at this URL");
+          if (!single) {
+            list = parseM3U(text);
+            tvgUrl = playlistGuideUrl(text);
+            if (!list.length) throw new Error("no channels were found at this URL");
+          }
         }
 
         const finalLabel = label ?? labelFor(url);
+        sourceRef.current = { url, label: finalLabel };
+        setSourceUrl(url);
+        setSourceLabel(finalLabel);
+        clearQueue();
+        previousRef.current = null;
+
         if (single) {
           const ch: Channel = { id: `stream:${url}`, name: finalLabel, url, groups: ["Network stream"] };
           list = [ch];
-          setCurrent(ch);
-          addRecent(ch);
+          playChannel(ch);
+          setGuide(null);
         } else {
-          setCurrent(null);
+          // Resume the channel you were last watching from this playlist.
+          const last = store.get<LastWatched | null>("tv:last", null);
+          const resume = last?.source === url ? list.find((c) => c.url === last.channel.url) : undefined;
+          setCurrent(resume ?? null);
+
+          setGuide(null);
+          const params = new URLSearchParams({ c: guideCountries(url).join(",") });
+          if (tvgUrl) params.set("url", tvgUrl);
+          const loadGuide = (retry: boolean) =>
+            // The retry uses a different URL so it isn't served the CDN's cached partial copy.
+            fetch(`/api/epg?${params}${retry ? "" : "&full=1"}`)
+              .then((r) => (r.ok ? r.json() : null))
+              .then((g: Guide | null) => {
+                if (!g || sourceRef.current.url !== url) return;
+                setGuide(g);
+                // Slow guide sources finish downloading on the server meanwhile.
+                if (g.partial && retry) setTimeout(() => loadGuide(false), 20000);
+              })
+              .catch(() => {});
+          loadGuide(true);
         }
 
-        setChannels(list!);
+        setChannels(list);
         setGroup("");
         setQuery("");
         setTab("all");
-        setSourceLabel(finalLabel);
-        rememberSource({ url, label: finalLabel, count: list!.length, at: Date.now() });
+        rememberSource({ url, label: finalLabel, count: list.length, at: Date.now() });
         setPhase("browse");
-        // The address bar now holds a bookmarkable link to this source.
-        history.pushState({ tv: "browse" }, "", `?src=${encodeURIComponent(url)}`);
+        // New history entry so Back returns to the URL screen; the address bar stays clean.
+        history.pushState({ tv: "browse" }, "", location.pathname);
       } catch (e) {
         setError(`Couldn't open this URL: ${(e as Error).message}.`);
       } finally {
         setLoading(false);
       }
     },
-    [addRecent, rememberSource]
+    [rememberSource, playChannel, clearQueue]
   );
 
-  // A bookmarked link (?src=<playlist url>) skips the URL screen.
+  // A link with ?src=<playlist url> skips the URL screen.
   useEffect(() => {
     const src = new URLSearchParams(location.search).get("src");
     if (src) {
@@ -188,14 +342,6 @@ export default function TvApp() {
     else setPhase("start");
   };
 
-  const playChannel = useCallback(
-    (c: Channel) => {
-      setCurrent(c);
-      addRecent(c);
-    },
-    [addRecent]
-  );
-
   const favSet = useMemo(() => new Set(favorites.map((f) => f.url)), [favorites]);
   const toggleFavorite = useCallback((c: Channel) => {
     setFavorites((prev) => {
@@ -204,6 +350,9 @@ export default function TvApp() {
       return next;
     });
   }, []);
+
+  /** Channel numbers follow the playlist order, like a TV's channel list. */
+  const numberOf = useMemo(() => new Map(channels.map((c, i) => [c.url, i + 1])), [channels]);
 
   const groups = useMemo(() => {
     const counts = new Map<string, number>();
@@ -219,12 +368,35 @@ export default function TvApp() {
 
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
+    const num = /^\d+$/.test(q) ? Number(q) : null;
     return listSource.filter(
-      (c) => (!group || tab !== "all" || c.groups.includes(group)) && (!q || c.name.toLowerCase().includes(q))
+      (c) =>
+        (!group || tab !== "all" || c.groups.includes(group)) &&
+        (!q || c.name.toLowerCase().includes(q) || (num !== null && numberOf.get(c.url) === num)) &&
+        (!hideOffline || health[c.url] !== "down")
     );
-  }, [listSource, deferredQuery, group, tab]);
+  }, [listSource, deferredQuery, group, tab, hideOffline, health, numberOf]);
 
   useEffect(() => setVisible(PAGE), [deferredQuery, group, tab, channels]);
+
+  // Check the channels that are on screen (more get checked as you scroll).
+  const shown = useMemo(() => filtered.slice(0, visible), [filtered, visible]);
+  useEffect(() => {
+    if (phase === "browse") check(shown);
+  }, [phase, shown, check]);
+
+  const healthStats = useMemo(() => {
+    let ok = 0;
+    let down = 0;
+    let pending = 0;
+    for (const c of channels) {
+      const h = health[c.url];
+      if (h === "ok") ok++;
+      else if (h === "down") down++;
+      else if (h === "checking") pending++;
+    }
+    return { ok, down, pending };
+  }, [channels, health]);
 
   // Render more rows as the list scrolls (playlists can have 10,000+ channels).
   const sentinel = useRef<HTMLLIElement>(null);
@@ -236,22 +408,69 @@ export default function TvApp() {
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [filtered, visible, phase]);
+  }, [filtered, visible, phase, view]);
+
+  // Show the channel banner whenever the channel changes.
+  const showOsd = useCallback((ms = 4000) => {
+    setOsdVisible(true);
+    if (osdTimer.current) clearTimeout(osdTimer.current);
+    osdTimer.current = setTimeout(() => {
+      setOsdVisible(false);
+      setOsdMessage(null);
+    }, ms);
+  }, []);
+  useEffect(() => {
+    if (current) showOsd();
+  }, [current, showOsd]);
+
+  const tuneTo = useCallback(
+    (n: number) => {
+      const c = channels[n - 1];
+      setDigits("");
+      if (c) playChannel(c);
+      else {
+        setOsdMessage(`No channel ${n}`);
+        showOsd(2000);
+      }
+    },
+    [channels, playChannel, showOsd]
+  );
+
+  const lastChannel = useCallback(() => {
+    if (previousRef.current) playChannel(previousRef.current);
+  }, [playChannel]);
 
   // Keyboard and TV-remote shortcuts on the channel screen.
+  const digitsRef = useRef("");
+  digitsRef.current = digits;
   useEffect(() => {
     if (phase !== "browse") return;
     const step = (dir: 1 | -1) => {
       if (!filtered.length) return;
       const idx = current ? filtered.findIndex((c) => c.url === current.url) : -1;
-      const next = filtered[(idx + dir + filtered.length) % filtered.length];
-      playChannel(next);
+      playChannel(filtered[(idx + dir + filtered.length) % filtered.length]);
     };
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       const typing = t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA";
       if (typing) {
         if (e.key === "Escape") t.blur();
+        return;
+      }
+      if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const next = (digitsRef.current + e.key).slice(0, 5);
+        setDigits(next);
+        setOsdMessage(null);
+        showOsd(2500);
+        if (digitTimer.current) clearTimeout(digitTimer.current);
+        digitTimer.current = setTimeout(() => tuneTo(Number(next)), 1500);
+        return;
+      }
+      if (e.key === "Enter" && digitsRef.current) {
+        e.preventDefault();
+        if (digitTimer.current) clearTimeout(digitTimer.current);
+        tuneTo(Number(digitsRef.current));
         return;
       }
       if (e.key === "PageUp" || e.key === "ChannelUp") {
@@ -262,6 +481,12 @@ export default function TvApp() {
         step(1);
       } else if (e.key === "f" || e.key === "F") {
         toggleFullscreen();
+      } else if (e.key === "l" || e.key === "L") {
+        lastChannel();
+      } else if (e.key === "i" || e.key === "I") {
+        showOsd(6000);
+      } else if (e.key === "p" || e.key === "P") {
+        playerRef.current?.togglePip();
       } else if (e.key === "/") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -269,33 +494,26 @@ export default function TvApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, filtered, current, playChannel]);
+  }, [phase, filtered, current, playChannel, tuneTo, lastChannel, showOsd]);
 
-  // Arrow-key / D-pad movement through the channel list.
+  // Arrow-key / D-pad movement through the list or grid.
   const onListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
-    const active = document.activeElement as HTMLElement | null;
-    const li = active?.closest("li");
-    if (!li || !listRef.current) return;
-    const items = [...listRef.current.querySelectorAll<HTMLLIElement>("li:not(.sentinel)")];
-    const idx = items.indexOf(li as HTMLLIElement);
-    const onStar = active!.classList.contains("star");
-    const focusRow = (i: number) => items[i]?.querySelector<HTMLButtonElement>(onStar ? ".star" : ".row")?.focus();
-
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      focusRow(idx + 1);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      if (idx === 0) searchRef.current?.focus();
-      else focusRow(idx - 1);
-    } else if (e.key === "ArrowRight" && !onStar) {
-      e.preventDefault();
-      li.querySelector<HTMLButtonElement>(".star")?.focus();
-    } else if (e.key === "ArrowLeft" && onStar) {
-      e.preventDefault();
-      li.querySelector<HTMLButtonElement>(".row")?.focus();
-    }
+    const dirs: Record<string, "up" | "down" | "left" | "right"> = {
+      ArrowUp: "up",
+      ArrowDown: "down",
+      ArrowLeft: "left",
+      ArrowRight: "right",
+    };
+    const dir = dirs[e.key];
+    if (!dir || !listRef.current) return;
+    e.preventDefault();
+    if (!moveFocus(listRef.current, dir) && dir === "up") searchRef.current?.focus();
   };
+
+  const onPlayResult = useCallback((url: string, r: "ok" | "down" | "blocked") => record(url, r), [record]);
+
+  const resume =
+    lastWatched && lastWatched.source ? { label: lastWatched.sourceLabel, channel: lastWatched.channel, source: lastWatched.source } : null;
 
   if (phase === "start") {
     return (
@@ -303,11 +521,17 @@ export default function TvApp() {
         loading={loading}
         error={error}
         recent={sources}
+        resume={resume}
         onOpen={openSource}
         onForget={forgetSource}
+        onInstall={installEvent ? install : undefined}
       />
     );
   }
+
+  const epg = current ? nowNext(guide, current.name, current.tvgId) : null;
+  const currentNumber = current ? numberOf.get(current.url) : undefined;
+  const levelLabel = (i: number) => tracks.levels.find((l) => l.index === i)?.label;
 
   return (
     <div className="app">
@@ -322,47 +546,184 @@ export default function TvApp() {
             {sourceLabel}
           </span>
         </div>
+        {installEvent && (
+          <button className="ghost-btn install-btn" onClick={install}>
+            ⤓ Install app
+          </button>
+        )}
       </header>
 
-      <main className="layout">
+      <main className={`layout ${view === "grid" ? "grid-mode" : ""}`}>
         <section className="stage">
-          <Player channel={current} alwaysProxy={alwaysProxy} />
+          <Player
+            ref={playerRef}
+            channel={current}
+            alwaysProxy={alwaysProxy}
+            ambient={ambient}
+            onTracks={setTracks}
+            onResult={onPlayResult}
+          >
+            {(osdVisible || digits) && (
+              <div className="osd" aria-live="polite">
+                {digits ? (
+                  <div className="osd-digits">
+                    {digits}
+                    <span className="osd-caret">_</span>
+                  </div>
+                ) : osdMessage ? (
+                  <div className="osd-banner">
+                    <div className="osd-name">{osdMessage}</div>
+                  </div>
+                ) : current ? (
+                  <div className="osd-banner">
+                    {currentNumber && <div className="osd-num">{currentNumber}</div>}
+                    {current.logo && <img className="osd-logo" src={current.logo} alt="" onError={hideImg} />}
+                    <div className="osd-text">
+                      <div className="osd-name">{current.name}</div>
+                      {epg?.now ? (
+                        <div className="osd-epg">
+                          <span>
+                            {fmtTime(epg.now[0])}–{fmtTime(epg.now[1])} · {epg.now[2]}
+                          </span>
+                          {epg.next && (
+                            <span className="osd-next">
+                              Next {fmtTime(epg.next[0])} · {epg.next[2]}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="osd-epg">{current.groups.join(" · ")}</div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Player>
+
           <div className="now">
             {current ? (
               <>
-                {current.logo && <img className="now-logo" src={current.logo} alt="" onError={hideImg} />}
-                <div className="now-text">
-                  <div className="now-title">{current.name}</div>
-                  <div className="now-meta">{current.groups.join(" · ")}</div>
+                <div className="now-main">
+                  {current.logo && <img className="now-logo" src={current.logo} alt="" onError={hideImg} />}
+                  <div className="now-text">
+                    <div className="now-title">
+                      {currentNumber && <span className="ch-num">{currentNumber}</span>}
+                      {current.name}
+                    </div>
+                    {epg ? (
+                      <div className="epg">
+                        {epg.now && (
+                          <div className="epg-now">
+                            <span className="epg-label">Now</span>
+                            <span className="epg-title">{epg.now[2]}</span>
+                            <span className="epg-time">
+                              {fmtTime(epg.now[0])}–{fmtTime(epg.now[1])}
+                            </span>
+                          </div>
+                        )}
+                        {epg.now && (
+                          <div className="epg-bar">
+                            <span style={{ width: `${Math.min(100, Math.max(0, epg.progress * 100))}%` }} />
+                          </div>
+                        )}
+                        {epg.next && (
+                          <div className="epg-next">
+                            <span className="epg-label">Next</span>
+                            <span className="epg-title">{epg.next[2]}</span>
+                            <span className="epg-time">{fmtTime(epg.next[0])}</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="now-meta">{current.groups.join(" · ")}</div>
+                    )}
+                  </div>
                 </div>
-                <button
-                  className={`star ${favSet.has(current.url) ? "on" : ""}`}
-                  onClick={() => toggleFavorite(current)}
-                  aria-label="Toggle favorite"
-                >
-                  ★
-                </button>
-                <button className="icon-btn" onClick={toggleFullscreen} aria-label="Fullscreen" title="Fullscreen (F)">
-                  ⛶
-                </button>
+                <div className="now-actions">
+                  {tracks.levels.length > 1 && (
+                    <select
+                      className="mini-select"
+                      value={tracks.level}
+                      onChange={(e) => playerRef.current?.setLevel(Number(e.target.value))}
+                      aria-label="Quality"
+                      title="Quality"
+                    >
+                      <option value={-1}>
+                        Auto{tracks.level === -1 && levelLabel(tracks.playingLevel) ? ` (${levelLabel(tracks.playingLevel)})` : ""}
+                      </option>
+                      {tracks.levels.map((l) => (
+                        <option key={l.index} value={l.index}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {tracks.audio.length > 1 && (
+                    <select
+                      className="mini-select"
+                      value={tracks.audioTrack}
+                      onChange={(e) => playerRef.current?.setAudio(Number(e.target.value))}
+                      aria-label="Audio language"
+                      title="Audio language"
+                    >
+                      {tracks.audio.map((a) => (
+                        <option key={a.index} value={a.index}>
+                          🔊 {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {previousRef.current && (
+                    <button className="icon-btn" onClick={lastChannel} aria-label="Last channel" title="Last channel (L)">
+                      ⇄
+                    </button>
+                  )}
+                  {canPip && (
+                    <button
+                      className="icon-btn"
+                      onClick={() => playerRef.current?.togglePip()}
+                      aria-label="Picture in picture"
+                      title="Picture in picture (P)"
+                    >
+                      ⧉
+                    </button>
+                  )}
+                  <button
+                    className={`star ${favSet.has(current.url) ? "on" : ""}`}
+                    onClick={() => toggleFavorite(current)}
+                    aria-label="Toggle favorite"
+                    title="Favorite"
+                  >
+                    ★
+                  </button>
+                  <button className="icon-btn" onClick={toggleFullscreen} aria-label="Fullscreen" title="Fullscreen (F)">
+                    ⛶
+                  </button>
+                </div>
               </>
             ) : (
-              <div className="now-meta">Choose a channel from the list</div>
+              <div className="now-meta">Choose a channel from the list, or type its number</div>
             )}
           </div>
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={alwaysProxy}
-              onChange={(e) => {
-                setAlwaysProxy(e.target.checked);
-                store.set("tv:alwaysProxy", e.target.checked);
-              }}
-            />
-            Always play through the proxy (helps with blocked streams, but uses server bandwidth)
-          </label>
+
+          <div className="settings">
+            <label className="toggle">
+              <input type="checkbox" checked={ambient} onChange={(e) => setting("tv:ambient", setAmbient)(e.target.checked)} />
+              Ambient glow
+            </label>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={alwaysProxy}
+                onChange={(e) => setting("tv:alwaysProxy", setAlwaysProxy)(e.target.checked)}
+              />
+              Always play through the proxy (helps with blocked streams, but uses server bandwidth)
+            </label>
+          </div>
           <p className="hint">
-            Keys: ↑ ↓ move through the list · Enter plays · PgUp / PgDn or CH+ / CH− change channel · F fullscreen · / search
+            Keys: arrows move · Enter plays · 0–9 type a channel number · CH+/CH− or PgUp/PgDn · L last channel · I info · P
+            picture-in-picture · F fullscreen · / search
           </p>
         </section>
 
@@ -388,58 +749,116 @@ export default function TvApp() {
           </div>
 
           <div className="filters">
-            <input
-              ref={searchRef}
-              className="input"
-              type="search"
-              placeholder="Search channels…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  listRef.current?.querySelector<HTMLButtonElement>(".row")?.focus();
-                }
-              }}
-            />
-            {tab === "all" && groups.length > 1 && (
-              <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Category">
-                <option value="">All categories</option>
-                {groups.map(([g, n]) => (
-                  <option key={g} value={g}>
-                    {g} ({n})
-                  </option>
-                ))}
-              </select>
-            )}
+            <div className="filter-row">
+              <input
+                ref={searchRef}
+                className="input"
+                type="search"
+                placeholder="Search name or number…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    listRef.current?.querySelector<HTMLElement>(".nav-item")?.focus();
+                  }
+                }}
+              />
+              <div className="view-toggle" role="group" aria-label="Layout">
+                <button className={view === "list" ? "on" : ""} onClick={() => setting("tv:view", setView)("list")} aria-label="List view" title="List">
+                  ☰
+                </button>
+                <button className={view === "grid" ? "on" : ""} onClick={() => setting("tv:view", setView)("grid")} aria-label="Grid view" title="Grid">
+                  ▦
+                </button>
+              </div>
+            </div>
+            <div className="filter-row">
+              {tab === "all" && groups.length > 1 && (
+                <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Category">
+                  <option value="">All categories</option>
+                  {groups.map(([g, n]) => (
+                    <option key={g} value={g}>
+                      {g} ({n})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <label className="chip-toggle" title="Hide channels found to be offline">
+                <input
+                  type="checkbox"
+                  checked={hideOffline}
+                  onChange={(e) => setting("tv:hideOffline", setHideOffline)(e.target.checked)}
+                />
+                Hide offline
+              </label>
+            </div>
+            <div className="health-stats">
+              <span>
+                <i className="dot ok" /> {healthStats.ok} online
+              </span>
+              <span>
+                <i className="dot down" /> {healthStats.down} offline
+              </span>
+              {healthStats.pending > 0 && <span className="checking-text">checking…</span>}
+            </div>
           </div>
 
           {filtered.length === 0 && (
             <div className="notice">{tab === "favorites" ? "Tap ★ on a channel to save it here." : "No channels match."}</div>
           )}
 
-          <ul className="list" ref={listRef} onKeyDown={onListKey}>
-            {filtered.slice(0, visible).map((c) => (
-              <li key={c.id}>
-                <button className={`row ${current?.url === c.url ? "active" : ""}`} onClick={() => playChannel(c)}>
-                  <span className="logo">
-                    {c.logo ? <img src={c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
-                  </span>
-                  <span className="row-text">
-                    <span className="row-title">{c.name}</span>
-                    <span className="row-meta">{c.groups.join(", ")}</span>
-                  </span>
-                  {current?.url === c.url && <span className="live-badge">LIVE</span>}
-                </button>
-                <button
-                  className={`star small ${favSet.has(c.url) ? "on" : ""}`}
-                  onClick={() => toggleFavorite(c)}
-                  aria-label={`Favorite ${c.name}`}
-                >
-                  ★
-                </button>
-              </li>
-            ))}
+          <ul className={`list ${view === "grid" ? "grid" : ""}`} ref={listRef} onKeyDown={onListKey}>
+            {shown.map((c) => {
+              const h = health[c.url];
+              const num = numberOf.get(c.url);
+              const prog = guide ? nowNext(guide, c.name, c.tvgId) : null;
+              const active = current?.url === c.url;
+              const dot = h ? <i className={`dot ${h}`} title={HEALTH_LABEL[h]} /> : null;
+              return view === "grid" ? (
+                <li key={c.id} className="tile-li">
+                  <button className={`tile nav-item ${active ? "active" : ""} ${h === "down" ? "dim" : ""}`} onClick={() => playChannel(c)}>
+                    <span className="tile-logo">
+                      {c.logo ? <img src={c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
+                    </span>
+                    <span className="tile-name">{c.name}</span>
+                    {prog?.now && <span className="tile-now">{prog.now[2]}</span>}
+                    {num && <span className="tile-num">{num}</span>}
+                    {dot}
+                  </button>
+                  <button
+                    className={`star tile-star ${favSet.has(c.url) ? "on" : ""}`}
+                    onClick={() => toggleFavorite(c)}
+                    aria-label={`Favorite ${c.name}`}
+                    tabIndex={-1}
+                  >
+                    ★
+                  </button>
+                </li>
+              ) : (
+                <li key={c.id}>
+                  <button className={`row nav-item ${active ? "active" : ""} ${h === "down" ? "dim" : ""}`} onClick={() => playChannel(c)}>
+                    {num && <span className="row-num">{num}</span>}
+                    <span className="logo">
+                      {c.logo ? <img src={c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
+                      {dot}
+                    </span>
+                    <span className="row-text">
+                      <span className="row-title">{c.name}</span>
+                      <span className="row-meta">{prog?.now ? `▶ ${prog.now[2]}` : c.groups.join(", ")}</span>
+                    </span>
+                    {active && <span className="live-badge">LIVE</span>}
+                  </button>
+                  <button
+                    className={`star small nav-item ${favSet.has(c.url) ? "on" : ""}`}
+                    onClick={() => toggleFavorite(c)}
+                    aria-label={`Favorite ${c.name}`}
+                  >
+                    ★
+                  </button>
+                </li>
+              );
+            })}
             {visible < filtered.length && <li ref={sentinel} className="sentinel" />}
           </ul>
         </aside>

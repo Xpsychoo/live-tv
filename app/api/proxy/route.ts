@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { isPrivateHost } from "@/lib/net";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -50,6 +51,9 @@ export async function GET(req: NextRequest) {
   }
   const range = req.headers.get("range");
   if (range) headers["Range"] = range;
+
+  // ?check=1: health check only. Answers {ok, status} without streaming any video.
+  if (params.get("check")) return checkStream(url, headers);
 
   let upstream: Response;
   try {
@@ -108,14 +112,48 @@ function rewriteManifest(body: string, base: string, ref?: string, ua?: string) 
     .join("\n");
 }
 
-function isPrivateHost(host: string) {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local")) return true;
-  if (h === "::1" || h === "0.0.0.0" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80")) return true;
-  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+/**
+ * ok: the stream answered with a playable manifest or media.
+ * status: upstream HTTP status, or 0 when the server could not be reached at all.
+ */
+async function checkStream(url: URL, headers: Record<string, string>) {
+  let status = 0;
+  let ok = false;
+  try {
+    const res = await fetch(url, { headers, redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(8000) });
+    status = res.status;
+    if (res.ok) {
+      const type = res.headers.get("content-type") ?? "";
+      const looksText = /mpegurl|m3u|text|octet-stream/i.test(type) || /\.m3u8?($|\?)/i.test(res.url || url.href);
+      if (looksText && !/video|audio\/(mp4|aac|mpeg)/i.test(type)) {
+        const head = (await readHead(res, 4096)).trimStart();
+        ok = head.startsWith("#EXTM3U") || head.startsWith("#EXT");
+      } else {
+        ok = true;
+        await res.body?.cancel();
+      }
+    } else {
+      await res.body?.cancel();
+    }
+  } catch {
+    status = 0;
+  }
+  return Response.json({ ok, status }, { headers: { ...CORS, "Cache-Control": "public, max-age=300, s-maxage=300" } });
+}
+
+async function readHead(res: Response, limit: number) {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (size < limit) {
+    const { done, value } = await reader.read();
+    if (done || !value) break;
+    chunks.push(value);
+    size += value.length;
+  }
+  await reader.cancel().catch(() => {});
+  return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, limit));
 }
 
 function text(msg: string, status: number) {

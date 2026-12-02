@@ -93,6 +93,13 @@ function findTitleComma(line: string): number {
   return -1;
 }
 
+/** The program-guide URL a playlist advertises in its header (#EXTM3U x-tvg-url="..."), if any. */
+export function playlistGuideUrl(text: string): string | undefined {
+  const header = text.slice(0, 2000).split(/\r?\n/).find((l) => l.startsWith("#EXTM3U"));
+  const m = header?.match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i);
+  return m?.[1].split(",")[0].trim() || undefined;
+}
+
 export function proxied(url: string, opts?: { referrer?: string; userAgent?: string }) {
   const params = new URLSearchParams({ url });
   if (opts?.referrer) params.set("ref", opts.referrer);

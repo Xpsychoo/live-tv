@@ -5,15 +5,19 @@ import { PRESETS } from "@/lib/presets";
 
 export type RecentSource = { url: string; label: string; count: number; at: number };
 
+type Resume = { label: string; source: string; channel: { name: string; logo?: string } };
+
 type Props = {
   loading: boolean;
   error: string | null;
   recent: RecentSource[];
+  resume: Resume | null;
   onOpen: (url: string, label?: string) => void;
   onForget: (url: string) => void;
+  onInstall?: () => void;
 };
 
-export default function StartScreen({ loading, error, recent, onOpen, onForget }: Props) {
+export default function StartScreen({ loading, error, recent, resume, onOpen, onForget, onInstall }: Props) {
   const [url, setUrl] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const sections = [...new Set(PRESETS.map((p) => p.section))];
@@ -25,9 +29,16 @@ export default function StartScreen({ loading, error, recent, onOpen, onForget }
   return (
     <div className="start">
       <div className="start-card">
-        <div className="brand big">
-          <span className="brand-dot" />
-          Live TV
+        <div className="start-head">
+          <div className="brand big">
+            <span className="brand-dot" />
+            Live TV
+          </div>
+          {onInstall && (
+            <button className="ghost-btn" onClick={onInstall}>
+              ⤓ Install app
+            </button>
+          )}
         </div>
         <h1 className="start-title">Open network stream</h1>
         <p className="start-sub">
@@ -63,6 +74,26 @@ export default function StartScreen({ loading, error, recent, onOpen, onForget }
 
         {loading && <div className="start-status">Loading channels…</div>}
         {error && <div className="start-status error">{error}</div>}
+
+        {resume && (
+          <button className="resume" onClick={() => onOpen(resume.source, resume.label)} disabled={loading}>
+            <span className="resume-logo">
+              {resume.channel.logo ? (
+                <img src={resume.channel.logo} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+              ) : (
+                <span>▶</span>
+              )}
+            </span>
+            <span className="resume-text">
+              <span className="resume-kicker">Continue watching</span>
+              <span className="resume-name">{resume.channel.name}</span>
+              <span className="resume-meta">{resume.label}</span>
+            </span>
+            <span className="resume-play" aria-hidden>
+              ▶
+            </span>
+          </button>
+        )}
 
         {recent.length > 0 && (
           <section className="start-section">

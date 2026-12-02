@@ -7,13 +7,20 @@ A Next.js web app that plays live TV from any M3U/IPTV playlist, the same way yo
 1. **Open network stream:** the app starts by asking for a URL, like VLC's *Media → Open Network Stream*. Enter a playlist (`.m3u`) or a single stream (`.m3u8`). Recently opened URLs and a set of free iptv-org playlists are listed below the box.
 2. **Watch:** the channel list appears next to the player. Use **Change source**, or the browser, phone or TV-remote Back button, to return to step 1.
 
-Links like `https://your-site.netlify.app/?src=<playlist url>` skip step 1, so you can bookmark a playlist on a TV or share it.
+The address bar stays clean (`/`) while you watch. A link like `https://your-site.netlify.app/?src=<playlist url>` still opens that playlist directly; the `?src=` part is removed from the address bar once it loads.
 
 ## Features
 
+- **Channel health check:** a 🟢 / ⚫ dot shows whether each channel is online, and "Hide offline" removes dead ones. Checks run from your own browser first, so channels that are only blocked outside your country aren't marked dead. Results are cached for 2 hours.
+- **TV-style zapping:** channel numbers, a channel banner (number, logo, now/next) on every switch, number keys to jump straight to a channel, and **L** to go back to the last channel. The app also reopens the last channel you watched ("Continue watching").
+- **Picture-in-picture, quality (Auto/1080p/720p/…) and audio-language menus**, when the stream offers them
+- **Installable app (PWA):** gets a home-screen icon on Android, Android TV and desktop, opens full-screen and loads instantly
+- **Ambient glow:** the colours of the video softly light up the area around the player (on larger screens)
+- **Grid view:** a wall of channel logos, handy on a TV
+- **Program guide (EPG):** "Now / Next" with a progress bar, from free XMLTV guides (open-epg.com and epg.pw) for India, US, UK, Canada and Australia, or from the guide a playlist names in `x-tvg-url`. Channels are matched by name; about a third of iptv-org's India channels have guide data.
 - Responsive on phones (portrait and landscape), tablets, laptops/PCs and TVs
-- TV remote / keyboard support: ↑ ↓ move through the list, Enter plays, PgUp/PgDn or CH+/CH− change channel, F toggles fullscreen, / jumps to search
-- Search, category filter, favorites and recently watched (saved in your browser)
+- TV remote / keyboard: arrows move (list and grid) · Enter plays · 0–9 type a channel number · CH+/CH− or PgUp/PgDn · L last channel · I info · P picture-in-picture · F fullscreen · / search
+- Search by name or channel number, category filter, favorites and recently watched (saved in your browser)
 - HLS playback through hls.js (native HLS on iOS Safari)
 - `/api/proxy` server route that makes more channels playable in the browser:
   - `http://` streams on the `https://` site (browsers block mixed content)

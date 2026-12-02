@@ -357,9 +357,12 @@ code {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .topbar {
+  position: relative;
+  z-index: 3;
   height: var(--topbar-h);
   display: flex;
   align-items: center;
@@ -463,11 +466,27 @@ code {
 
 .now {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.25rem 0.6rem;
   padding: 0.5rem var(--gutter);
   border-bottom: 1px solid var(--border);
   min-height: 3.5rem;
+}
+
+.now-main {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.now-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
 }
 
 .now-logo {
@@ -498,7 +517,7 @@ code {
   white-space: nowrap;
 }
 
-.toggle,
+.settings,
 .hint {
   display: none;
 }
@@ -553,6 +572,7 @@ code {
 
 .filters {
   display: flex;
+  flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem var(--gutter);
   border-bottom: 1px solid var(--border);
@@ -722,18 +742,19 @@ code {
     min-height: 32rem;
   }
   .stage {
-    position: static;
+    position: relative;
+    z-index: 0;
     background: none;
-    overflow-y: auto;
     min-height: 0;
+  }
+  .player-shell {
+    /* Keep 16:9 but never taller than the screen allows. */
+    margin: 0 auto;
+    width: min(100%, calc((100dvh - var(--topbar-h) - 13rem) * 16 / 9));
   }
   .player {
     border-radius: var(--radius);
     border: 1px solid var(--border);
-    /* Keep 16:9 but never taller than the screen allows. */
-    max-height: calc(100dvh - var(--topbar-h) - 9rem);
-    margin: 0 auto;
-    width: min(100%, calc((100dvh - var(--topbar-h) - 9rem) * 16 / 9));
   }
   .player:fullscreen {
     max-height: none;
@@ -748,11 +769,16 @@ code {
     border: 1px solid var(--border);
     border-radius: var(--radius);
   }
+  .settings {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1.5rem;
+    margin-top: 0.75rem;
+  }
   .toggle {
     display: flex;
     gap: 0.5rem;
     align-items: center;
-    margin-top: 0.75rem;
     color: var(--muted);
     font-size: 0.82rem;
     cursor: pointer;
@@ -770,13 +796,14 @@ code {
     overflow: hidden;
     min-height: 0;
   }
-  .filters {
-    flex-direction: column;
-  }
   .list {
     flex: 1;
     overflow-y: auto;
     padding-bottom: 0.5rem;
+  }
+  /* Grid view gets a wider channel wall. */
+  .layout.grid-mode {
+    grid-template-columns: minmax(0, 1fr) clamp(24rem, 44vw, 58rem);
   }
 }
 
