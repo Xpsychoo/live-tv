@@ -37,24 +37,15 @@ npm run dev
 # open http://localhost:3000
 ```
 
-## Deploy to Netlify
+## Deploy to Vercel
 
-Option A, from Git (recommended):
-1. Push this folder to a GitHub repository.
-2. In Netlify, go to **Add new site → Import an existing project** and pick the repository.
-3. Netlify detects Next.js on its own (build: `npm run build`). Click **Deploy**.
+1. Go to [vercel.com/new](https://vercel.com/new) and import the GitHub repository.
+2. Vercel detects Next.js on its own. Click **Deploy**.
 
-Option B, from the CLI:
-```bash
-npm install -g netlify-cli
-netlify login
-netlify deploy --build --prod
-```
-
-Netlify Drop (drag and drop) does **not** work, because the proxy needs Netlify Functions.
+Every push to `main` then redeploys automatically. `vercel.json` runs the server routes (`/api/proxy`, `/api/epg`) in Mumbai (`bom1`), so channels that only allow viewers in India can still play through the proxy.
 
 ## Limitations
 
-- Many free streams go offline or are geo-blocked. When a stream is played through the proxy, it reaches the stream from Netlify's server region (US by default), not from your location.
-- Every proxied stream uses your Netlify bandwidth and function invocations. Live video is heavy, so keep "Always use proxy" off unless you need it.
+- Many free streams go offline or are geo-blocked. When a stream is played through the proxy, it reaches the stream from the server region (Mumbai), not from your location.
+- Every proxied stream uses your Vercel bandwidth and function time. Live video is heavy, so keep "Always use proxy" off unless you need it.
 - Only add playlists you have the right to watch.

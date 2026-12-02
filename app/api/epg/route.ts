@@ -5,6 +5,7 @@ import { isPrivateHost } from "@/lib/net";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 /** Free XMLTV guides per country (iptv-org playlist codes). Earlier entries take priority. */
 const SOURCES: Record<string, string[]> = {

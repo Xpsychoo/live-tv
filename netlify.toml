@@ -1,8 +1,0 @@
-# Netlify auto-detects Next.js and uses its OpenNext adapter:
-# pages are served from the CDN, and /api/proxy runs as a serverless function.
-[build]
-  command = "npm run build"
-  publish = ".next"
-
-[build.environment]
-  NODE_VERSION = "22"
