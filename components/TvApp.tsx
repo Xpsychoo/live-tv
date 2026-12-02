@@ -10,6 +10,7 @@ import { fmtRange, fmtTime, normName, nowNext, type Guide } from "@/lib/epg";
 import { useHealth, type Health } from "@/lib/health";
 import { useCast } from "@/lib/cast";
 import { useVoice } from "@/lib/voice";
+import { moveFocus, useSpatialNav, type Dir } from "@/lib/spatial";
 import { AirPlayIcon, CastIcon, MicIcon, ShareIcon } from "./Icons";
 
 type Tab = "all" | "favorites" | "recent";
@@ -74,34 +75,6 @@ function guideCountries(url: string) {
   const lang = url.match(/\/languages\/([a-z]{3})\.m3u/i)?.[1]?.toLowerCase();
   if (lang && INDIAN_LANGS.includes(lang)) return ["in"];
   return ["in", "us", "uk"];
-}
-
-/** Move focus to the nearest .nav-item in a direction (works for both list and grid layouts). */
-function moveFocus(container: HTMLElement, dir: "up" | "down" | "left" | "right") {
-  const cur = document.activeElement as HTMLElement | null;
-  if (!cur) return false;
-  const r = cur.getBoundingClientRect();
-  const cx = r.left + r.width / 2;
-  const cy = r.top + r.height / 2;
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
-  for (const el of container.querySelectorAll<HTMLElement>(".nav-item")) {
-    if (el === cur) continue;
-    const b = el.getBoundingClientRect();
-    const dx = b.left + b.width / 2 - cx;
-    const dy = b.top + b.height / 2 - cy;
-    const primary = dir === "down" ? dy : dir === "up" ? -dy : dir === "right" ? dx : -dx;
-    if (primary <= 2) continue;
-    const cross = dir === "up" || dir === "down" ? Math.abs(dx) : Math.abs(dy);
-    const score = primary + cross * 2.5;
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
-    }
-  }
-  if (!best) return false;
-  best.focus();
-  return true;
 }
 
 const HEALTH_LABEL: Record<Health, string> = {
@@ -510,6 +483,7 @@ export default function TvApp() {
     [channels, playChannel, tuneTo, notify]
   );
   const voice = useVoice(onVoice, notify);
+  useSpatialNav();
 
   // Casting: send the current channel to the TV whenever it changes.
   const castDevice = cast.device;
@@ -594,7 +568,7 @@ export default function TvApp() {
 
   // Arrow-key / D-pad movement through the list or grid.
   const onListKey = (e: React.KeyboardEvent<HTMLUListElement>) => {
-    const dirs: Record<string, "up" | "down" | "left" | "right"> = {
+    const dirs: Record<string, Dir> = {
       ArrowUp: "up",
       ArrowDown: "down",
       ArrowLeft: "left",
@@ -602,9 +576,23 @@ export default function TvApp() {
     };
     const dir = dirs[e.key];
     if (!dir || !listRef.current) return;
-    e.preventDefault();
-    if (!moveFocus(listRef.current, dir) && dir === "up") searchRef.current?.focus();
+    // At the edge of the list, leave the key to the page-wide navigation (lib/spatial.ts).
+    if (moveFocus(listRef.current, dir)) e.preventDefault();
   };
+
+  // On opening the channel page, put focus in the list so the first remote press lands there.
+  const hasChannels = channels.length > 0;
+  useEffect(() => {
+    // Skip on touch screens: focusing would scroll the phone page away from the player.
+    if (phase !== "browse" || !hasChannels || matchMedia("(pointer: coarse)").matches) return;
+    const id = requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      const row = listRef.current?.querySelector<HTMLElement>(".nav-item.active") ?? listRef.current?.querySelector<HTMLElement>(".nav-item");
+      row?.focus();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [phase, hasChannels]);
 
   const onPlayResult = useCallback((url: string, r: "ok" | "down" | "blocked") => record(url, r), [record]);
 
@@ -853,7 +841,7 @@ export default function TvApp() {
           </div>
           <p className="hint">
             Keys: arrows move · Enter plays · 0–9 type a channel number · CH+/CH− or PgUp/PgDn · L last channel · I info · P
-            picture-in-picture · F fullscreen · / search · V voice
+            picture-in-picture · F fullscreen · / search{voice.supported ? " · V voice" : ""}
           </p>
           <Credit className="stage-credit" />
         </section>

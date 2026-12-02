@@ -29,7 +29,8 @@ export function useVoice(onText: (text: string) => void, onError?: (message: str
   textRef.current = onText;
   errorRef.current = onError;
 
-  useEffect(() => setSupported(Boolean(getRecognition())), []);
+  // Android WebView (our TV app adds "LiveTVApp" to its user agent) exposes the API but it never works.
+  useEffect(() => setSupported(Boolean(getRecognition()) && !/LiveTVApp|; wv\)/.test(navigator.userAgent)), []);
 
   const toggle = useCallback(() => {
     if (recRef.current) {

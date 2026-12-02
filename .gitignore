@@ -5,3 +5,7 @@ out
 next-env.d.ts
 *.tsbuildinfo
 .env*.local
+
+# Android app build output and signing key (keep the key backed up, never commit it)
+android/build
+android/keystore

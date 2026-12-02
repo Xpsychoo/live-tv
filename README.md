@@ -44,6 +44,28 @@ npm run dev
 
 Every push to `main` then redeploys automatically. `vercel.json` runs the server routes (`/api/proxy`, `/api/epg`) in Mumbai (`bom1`), so channels that only allow viewers in India can still play through the proxy.
 
+## Android TV app
+
+`android/` holds a small app that opens the site full screen and works with the TV remote. It appears in the Android TV launcher with its own banner, and it also installs on Android phones. The app loads the live site, so updates to the site reach it without reinstalling.
+
+Build it with JDK 17+ and the Android SDK (build-tools 34.0.0, platform android-34). No Gradle is needed:
+
+```bash
+bash android/build.sh
+```
+
+The script writes `android/build/live-tv.apk` and copies it to `public/live-tv.apk`, so after a push it downloads from `https://live-tvxaj.vercel.app/live-tv.apk`.
+
+The first build creates a signing key in `android/keystore/`. That folder is git-ignored. Back it up, because later versions must be signed with the same key to install as updates.
+
+To install it on the TV:
+
+1. Install **Downloader** (by AFTVnews) from the TV's Play Store.
+2. Allow Downloader to install unknown apps. On most TVs this is in Settings → Device Preferences → Security & restrictions → Unknown sources.
+3. In Downloader, enter `https://live-tvxaj.vercel.app/live-tv.apk`, then install.
+
+Voice search and casting are hidden inside the app because Android's WebView doesn't support them.
+
 ## Limitations
 
 - Many free streams go offline or are geo-blocked. When a stream is played through the proxy, it reaches the stream from the server region (Mumbai), not from your location.
