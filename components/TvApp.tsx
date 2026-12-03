@@ -11,7 +11,7 @@ import { useHealth, type Health } from "@/lib/health";
 import { useCast } from "@/lib/cast";
 import { useVoice } from "@/lib/voice";
 import { isLowEndDevice, logoThumb } from "@/lib/perf";
-import { moveFocus, useSpatialNav, type Dir } from "@/lib/spatial";
+import { moveFocus, useSpatialNav, useStaleKeyGuard, type Dir } from "@/lib/spatial";
 import { AirPlayIcon, CastIcon, MicIcon, ShareIcon } from "./Icons";
 
 type Tab = "all" | "favorites" | "recent";
@@ -24,6 +24,8 @@ type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoic
 const PAGE = 120;
 /** Lite mode renders fewer rows at a time: each row holds a logo image. */
 const LITE_PAGE = 40;
+/** Channel up/down tunes this long after the last press (see `step`). */
+const ZAP_DELAY_MS = 700;
 const INDIAN_LANGS = ["hin", "tam", "tel", "ben", "pan", "mar", "guj", "kan", "mal", "urd", "ori"];
 
 const store = {
@@ -496,6 +498,7 @@ export default function TvApp() {
   );
   const voice = useVoice(onVoice, notify);
   useSpatialNav();
+  useStaleKeyGuard();
   useLandscapeFullscreen();
 
   // Casting: send the current channel to the TV whenever it changes.
@@ -524,12 +527,27 @@ export default function TvApp() {
   // Keyboard and TV-remote shortcuts on the channel screen.
   const digitsRef = useRef("");
   digitsRef.current = digits;
+  const [zap, setZap] = useState<Channel | null>(null);
+  const zapRef = useRef<Channel | null>(null);
+  const zapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (phase !== "browse") return;
+    // Channel up/down only moves a preview in the on-screen banner; the channel tunes once you
+    // stop pressing. Tuning is heavy on slow TVs: one tune per press queued presses up and kept
+    // switching channels for seconds after the last press.
     const step = (dir: 1 | -1) => {
       if (!filtered.length) return;
-      const idx = current ? filtered.findIndex((c) => c.url === current.url) : -1;
-      playChannel(filtered[(idx + dir + filtered.length) % filtered.length]);
+      const base = zapRef.current ?? current;
+      const idx = base ? filtered.findIndex((c) => c.url === base.url) : -1;
+      const target = filtered[(idx + dir + filtered.length) % filtered.length];
+      zapRef.current = target;
+      setZap(target);
+      if (zapTimer.current) clearTimeout(zapTimer.current);
+      zapTimer.current = setTimeout(() => {
+        zapRef.current = null;
+        setZap(null);
+        playChannel(target);
+      }, ZAP_DELAY_MS);
     };
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -678,12 +696,20 @@ export default function TvApp() {
                 </button>
               </div>
             )}
-            {(osdVisible || digits) && (
+            {(osdVisible || digits || zap) && (
               <div className="osd" aria-live="polite">
                 {digits ? (
                   <div className="osd-digits">
                     {digits}
                     <span className="osd-caret">_</span>
+                  </div>
+                ) : zap ? (
+                  <div className="osd-banner">
+                    {numberOf.get(zap.url) && <div className="osd-num">{numberOf.get(zap.url)}</div>}
+                    {zap.logo && <img className="osd-logo" src={lite ? logoThumb(zap.logo) : zap.logo} alt="" onError={hideImg} />}
+                    <div className="osd-text">
+                      <div className="osd-name">{zap.name}</div>
+                    </div>
                   </div>
                 ) : osdMessage ? (
                   <div className="osd-banner">

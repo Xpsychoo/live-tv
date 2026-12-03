@@ -79,6 +79,8 @@ export function useHealth(concurrency = CONCURRENCY) {
   const queued = useRef(new Set<string>());
   const running = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<Record<string, Health>>({});
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     cache.current = loadCache();
@@ -97,7 +99,24 @@ export function useHealth(concurrency = CONCURRENCY) {
         } catch {}
       }, 1000);
     }
-    setHealth((prev) => (prev[url] === h ? prev : { ...prev, [url]: h }));
+    // Apply results in one batch per second: each update re-renders the channel list, and on a
+    // slow TV a re-render per check keeps the CPU busy enough to delay remote key presses.
+    pending.current[url] = h;
+    if (flushTimer.current) return;
+    flushTimer.current = setTimeout(() => {
+      const batch = pending.current;
+      pending.current = {};
+      flushTimer.current = null;
+      setHealth((prev) => {
+        let next = prev;
+        for (const [u, v] of Object.entries(batch)) {
+          if (next[u] === v) continue;
+          if (next === prev) next = { ...prev };
+          next[u] = v;
+        }
+        return next;
+      });
+    }, 1000);
   }, []);
 
   const pump = useCallback(() => {

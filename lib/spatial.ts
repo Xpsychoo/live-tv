@@ -69,6 +69,39 @@ function caretCanMove(el: HTMLElement, dir: Dir) {
   return dir === "left" ? start > 0 || end > 0 : end < el.value.length;
 }
 
+/** Keys that change the channel: digits, OK (plays the focused channel), channel up/down. */
+const CHANNEL_KEY = /^([0-9]|Enter|PageUp|PageDown|ChannelUp|ChannelDown)$/;
+/** A press this much older than now was queued while the app was busy. */
+const STALE_MS = 1000;
+
+/**
+ * Drops channel-changing key presses that would switch channels "by themselves":
+ * - auto-repeat from holding OK or a number key (holding channel up/down is fine: it only
+ *   moves the preview banner, see `step` in TvApp);
+ * - presses queued while the app was busy, on engines whose event.timeStamp is the press time.
+ *   Old TV engines stamp keys on arrival instead; there, the delayed tuning in `step` is what
+ *   keeps queued presses from switching channels one after another.
+ */
+export function useStaleKeyGuard() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!CHANNEL_KEY.test(e.key)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+      const age = performance.now() - e.timeStamp;
+      const held = e.repeat && (e.key === "Enter" || /^[0-9]$/.test(e.key));
+      const stale = held || (age > STALE_MS && age < 60000);
+      if (stale) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    // Capture phase on window runs before every other key handler, including React's.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+}
+
 /**
  * Page-wide D-pad navigation for TV remotes. Runs after component handlers, so the channel
  * list's own arrow handling (which calls preventDefault) still wins inside the list.
