@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, useLandscapeFullscreen, type PlayerHandle, type Tracks } from "./Player";
+import Player, { EMPTY_TRACKS, pipSupported, toggleFullscreen, useLandscapeFullscreen, isTouchScreen, type PlayerHandle, type Tracks } from "./Player";
 import StartScreen, { type RecentSource } from "./StartScreen";
 import Credit from "./Credit";
 import { parseM3U, playlistGuideUrl, proxied, type Channel } from "@/lib/m3u";
@@ -585,7 +585,7 @@ export default function TvApp() {
   const hasChannels = channels.length > 0;
   useEffect(() => {
     // Skip on touch screens: focusing would scroll the phone page away from the player.
-    if (phase !== "browse" || !hasChannels || matchMedia("(pointer: coarse)").matches) return;
+    if (phase !== "browse" || !hasChannels || isTouchScreen()) return;
     const id = requestAnimationFrame(() => {
       const a = document.activeElement;
       if (a && a !== document.body) return;

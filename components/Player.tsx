@@ -18,6 +18,9 @@ export function toggleFullscreen() {
   }
 }
 
+/** Phones and tablets. Some TV WebViews report a coarse pointer too, but no touch points. */
+export const isTouchScreen = () => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 0;
+
 type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void };
 
 /**
@@ -27,7 +30,7 @@ type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<v
 export function useLandscapeFullscreen() {
   useEffect(() => {
     const o = screen.orientation as LockableOrientation | undefined;
-    if (!o?.lock || !matchMedia("(pointer: coarse)").matches || /LiveTVApp/.test(navigator.userAgent)) return;
+    if (!o?.lock || !isTouchScreen() || /LiveTVApp/.test(navigator.userAgent)) return;
     const onChange = () => {
       if (document.fullscreenElement) o.lock?.("landscape").catch(() => {});
       else o.unlock?.();

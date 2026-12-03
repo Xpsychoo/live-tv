@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/legacy-chunks.mjs",
     "start": "next start"
   },
   "dependencies": {
@@ -18,5 +18,12 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "browserslist": [
+    "chrome >= 64",
+    "edge >= 79",
+    "firefox >= 78",
+    "safari >= 12",
+    "ios >= 12"
+  ]
 }

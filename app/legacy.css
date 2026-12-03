@@ -1,0 +1,139 @@
+/*
+ * Fallbacks for old browser engines, such as the Chrome 66 WebView in many Android 9 TVs.
+ * app/legacy-script.ts adds these classes to <html> only when the engine lacks the feature,
+ * so modern browsers never use any of this.
+ */
+
+/* `inset` is newer than these engines. */
+.legacy .overlay,
+.legacy .osd,
+.legacy .mini-controls,
+.legacy .mini-expand {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+.legacy .ambient {
+  top: -2.5rem;
+  bottom: -2.5rem;
+  left: -3rem;
+  right: -3rem;
+}
+
+/* Remote focus outline without :focus-visible. */
+.no-focus-visible :focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.no-focus-visible .row:focus {
+  background: var(--panel-2);
+}
+.no-focus-visible .tile:focus {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+.no-focus-visible .credit a:focus {
+  color: var(--accent);
+}
+
+/* 16:9 player and tile logos without aspect-ratio. */
+.no-aspect .player {
+  height: 0;
+  padding-top: 56.25%;
+}
+.no-aspect .player > .video {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.legacy .player:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  padding-top: 0;
+}
+.no-aspect .tile-logo {
+  height: 5.2rem;
+}
+
+/* Flexbox `gap`: margins between children instead. */
+.no-flexgap .brand > * + * { margin-left: 0.5rem; }
+.no-flexgap .start-form > * + * { margin-left: 0.6rem; }
+.no-flexgap .topbar > * + * { margin-left: 0.75rem; }
+.no-flexgap .back-btn > * + * { margin-left: 0.45rem; }
+.no-flexgap .source > * + * { margin-left: 0.6rem; }
+.no-flexgap .now-main > * + * { margin-left: 0.6rem; }
+.no-flexgap .row > * + * { margin-left: 0.75rem; }
+.no-flexgap .toggle > * + * { margin-left: 0.5rem; }
+.no-flexgap .start-head > * + * { margin-left: 1rem; }
+.no-flexgap .resume > * + * { margin-left: 1rem; }
+.no-flexgap .osd-banner > * + * { margin-left: 0.9rem; }
+.no-flexgap .epg-next > * + * { margin-left: 0.5rem; }
+.no-flexgap .filter-row > * + * { margin-left: 0.5rem; }
+.no-flexgap .chip-toggle > * + * { margin-left: 0.4rem; }
+.no-flexgap .health-stats > * + * { margin-left: 1rem; }
+.no-flexgap .health-stats span > * + * { margin-left: 0.35rem; }
+
+.no-flexgap .overlay > * + * { margin-top: 0.6rem; }
+.no-flexgap .epg > * + * { margin-top: 0.2rem; }
+.no-flexgap .tile > * + * { margin-top: 0.35rem; }
+.no-flexgap .recent-open > * + * { margin-top: 0.15rem; }
+.no-flexgap .filters > * + * { margin-top: 0.5rem; }
+
+.no-flexgap .chips > * { margin: 0 0.5rem 0.5rem 0; }
+.no-flexgap .now > * { margin: 0 0.6rem 0.25rem 0; }
+.no-flexgap .now-actions > * { margin: 0 0.15rem 0.15rem 0; }
+.no-flexgap .settings > * { margin: 0 1.5rem 0.35rem 0; }
+
+/*
+ * clamp(), min(), max(), env() and dvh units are newer than these engines, which drop any
+ * declaration using them. Fixed equivalents for the sizes a TV screen needs.
+ */
+.legacy body,
+.legacy .start,
+.legacy .app {
+  min-height: 100vh;
+}
+.legacy .start {
+  padding: var(--gutter) var(--gutter) 2rem;
+}
+.legacy .start-card {
+  margin-top: 8vh;
+}
+.legacy .start-title {
+  font-size: 2.4rem;
+}
+.legacy .topbar {
+  padding: 0 var(--gutter);
+}
+.legacy .list {
+  padding: 0.35rem 0.5rem 1rem;
+}
+.legacy .toast {
+  max-width: 28rem;
+}
+.legacy .osd-digits {
+  font-size: 4.5rem;
+}
+@media (min-width: 960px) {
+  /* Player beside the channel list, filling the screen. */
+  .legacy .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 28vw);
+    height: calc(100vh - var(--topbar-h));
+  }
+  .legacy .layout.grid-mode {
+    grid-template-columns: minmax(0, 1fr) minmax(24rem, 44vw);
+  }
+  .legacy .player-shell {
+    width: calc((100vh - var(--topbar-h) - 13rem) * 16 / 9);
+    max-width: 100%;
+  }
+}
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 959px) {
+  .legacy .layout {
+    height: calc(100vh - var(--topbar-h));
+  }
+  .legacy .player {
+    max-height: calc(100vh - var(--topbar-h) - 3.5rem);
+  }
+}

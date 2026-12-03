@@ -23,8 +23,10 @@ export function moveFocus(container: ParentNode, dir: Dir, selector = ".nav-item
   const cur = document.activeElement as HTMLElement | null;
   const all = [...container.querySelectorAll<HTMLElement>(selector)].filter(visible);
   if (!cur || cur === document.body) {
-    all[0]?.focus();
-    return Boolean(all[0]);
+    // Nothing focused (e.g. after leaving fullscreen): start from the playing channel.
+    const start = document.querySelector<HTMLElement>(".nav-item.active") ?? all[0];
+    start?.focus();
+    return Boolean(start);
   }
   const r = cur.getBoundingClientRect();
   const cx = r.left + r.width / 2;

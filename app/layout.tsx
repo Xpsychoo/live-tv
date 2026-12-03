@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./features.css";
+import "./legacy.css";
+import { LEGACY_SCRIPT } from "./legacy-script";
 
 export const metadata: Metadata = {
   title: "Live TV",
@@ -17,7 +19,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The legacy script adds classes to <html> on old engines before React loads.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LEGACY_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );
