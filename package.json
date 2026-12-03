@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/legacy-chunks.mjs",
+    "build": "next build --webpack",
     "start": "next start"
   },
   "dependencies": {

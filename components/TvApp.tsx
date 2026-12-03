@@ -10,6 +10,7 @@ import { fmtRange, fmtTime, normName, nowNext, type Guide } from "@/lib/epg";
 import { useHealth, type Health } from "@/lib/health";
 import { useCast } from "@/lib/cast";
 import { useVoice } from "@/lib/voice";
+import { isLowEndDevice, logoThumb } from "@/lib/perf";
 import { moveFocus, useSpatialNav, type Dir } from "@/lib/spatial";
 import { AirPlayIcon, CastIcon, MicIcon, ShareIcon } from "./Icons";
 
@@ -21,6 +22,8 @@ export type LastWatched = { source: string; sourceLabel: string; channel: Saved 
 type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
 const PAGE = 120;
+/** Lite mode renders fewer rows at a time: each row holds a logo image. */
+const LITE_PAGE = 40;
 const INDIAN_LANGS = ["hin", "tam", "tel", "ben", "pan", "mar", "guj", "kan", "mal", "urd", "ori"];
 
 const store = {
@@ -108,6 +111,8 @@ export default function TvApp() {
   // Settings
   const [alwaysProxy, setAlwaysProxy] = useState(false);
   const [ambient, setAmbient] = useState(true);
+  const [lite, setLite] = useState(false);
+  const page = lite ? LITE_PAGE : PAGE;
   const [hideOffline, setHideOffline] = useState(false);
   const [view, setView] = useState<View>("list");
 
@@ -128,7 +133,8 @@ export default function TvApp() {
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
-  const { health, check, record, clearQueue } = useHealth();
+  // Lite mode checks 2 streams at a time instead of 6, leaving the CPU to the video.
+  const { health, check, record, clearQueue } = useHealth(lite ? 2 : 6);
   const cast = useCast();
   const [airplay, setAirplay] = useState(false);
   const [mini, setMini] = useState(false);
@@ -149,6 +155,7 @@ export default function TvApp() {
     setLastWatched(store.get("tv:last", null));
     setAlwaysProxy(store.get("tv:alwaysProxy", false));
     setAmbient(store.get("tv:ambient", true));
+    setLite(store.get("tv:lite", isLowEndDevice()));
     setHideOffline(store.get("tv:hideOffline", false));
     setView(store.get("tv:view", "list"));
     setCanPip(pipSupported());
@@ -370,7 +377,12 @@ export default function TvApp() {
     );
   }, [listSource, deferredQuery, group, tab, hideOffline, health, numberOf]);
 
-  useEffect(() => setVisible(PAGE), [deferredQuery, group, tab, channels]);
+  useEffect(() => setVisible(page), [deferredQuery, group, tab, channels, page]);
+
+  // CSS in app/lite.css switches off animations and effects that slow TVs struggle to paint.
+  useEffect(() => {
+    document.documentElement.classList.toggle("lite", lite);
+  }, [lite]);
 
   // Check the channels that are on screen (more get checked as you scroll).
   const shown = useMemo(() => filtered.slice(0, visible), [filtered, visible]);
@@ -397,11 +409,11 @@ export default function TvApp() {
     const el = sentinel.current;
     if (!el) return;
     const io = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) setVisible((v) => v + PAGE);
+      if (entries[0].isIntersecting) setVisible((v) => v + page);
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [filtered, visible, phase, view]);
+  }, [filtered, visible, phase, view, page]);
 
   // Show the channel banner whenever the channel changes.
   const showOsd = useCallback((ms = 4000) => {
@@ -645,7 +657,8 @@ export default function TvApp() {
             ref={playerRef}
             channel={current}
             alwaysProxy={alwaysProxy}
-            ambient={ambient}
+            ambient={ambient && !lite}
+            lite={lite}
             castingTo={cast.device}
             onStopCast={cast.stop}
             mini={mini && Boolean(current)}
@@ -828,9 +841,15 @@ export default function TvApp() {
 
           <div className="settings">
             <label className="toggle">
-              <input type="checkbox" checked={ambient} onChange={(e) => setting("tv:ambient", setAmbient)(e.target.checked)} />
-              Ambient glow
+              <input type="checkbox" checked={lite} onChange={(e) => setting("tv:lite", setLite)(e.target.checked)} />
+              Lite mode (smoother on slow TVs)
             </label>
+            {!lite && (
+              <label className="toggle">
+                <input type="checkbox" checked={ambient} onChange={(e) => setting("tv:ambient", setAmbient)(e.target.checked)} />
+                Ambient glow
+              </label>
+            )}
             <label className="toggle">
               <input
                 type="checkbox"
@@ -949,7 +968,7 @@ export default function TvApp() {
                 <li key={c.id} className="tile-li">
                   <button className={`tile nav-item ${active ? "active" : ""} ${h === "down" ? "dim" : ""}`} onClick={() => playChannel(c)}>
                     <span className="tile-logo">
-                      {c.logo ? <img src={c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
+                      {c.logo ? <img src={lite ? logoThumb(c.logo) : c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
                     </span>
                     <span className="tile-name">{c.name}</span>
                     {prog?.now && <span className="tile-now">{prog.now[2]}</span>}
@@ -970,7 +989,7 @@ export default function TvApp() {
                   <button className={`row nav-item ${active ? "active" : ""} ${h === "down" ? "dim" : ""}`} onClick={() => playChannel(c)}>
                     {num && <span className="row-num">{num}</span>}
                     <span className="logo">
-                      {c.logo ? <img src={c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
+                      {c.logo ? <img src={lite ? logoThumb(c.logo) : c.logo} alt="" loading="lazy" onError={hideImg} /> : <span>{c.name.charAt(0)}</span>}
                       {dot}
                     </span>
                     <span className="row-text">

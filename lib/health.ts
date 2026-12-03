@@ -70,8 +70,10 @@ async function checkOne(c: Channel): Promise<Exclude<Health, "checking">> {
 }
 
 /** Background stream checker with a small worker pool and a 2-hour cache in localStorage. */
-export function useHealth() {
+export function useHealth(concurrency = CONCURRENCY) {
   const [health, setHealth] = useState<Record<string, Health>>({});
+  const limit = useRef(concurrency);
+  limit.current = concurrency;
   const cache = useRef<Cache>({});
   const queue = useRef<Channel[]>([]);
   const queued = useRef(new Set<string>());
@@ -99,7 +101,7 @@ export function useHealth() {
   }, []);
 
   const pump = useCallback(() => {
-    while (running.current < CONCURRENCY && queue.current.length) {
+    while (running.current < limit.current && queue.current.length) {
       const c = queue.current.shift()!;
       running.current++;
       record(c.url, "checking");

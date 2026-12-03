@@ -72,6 +72,8 @@ type Props = {
   channel: Channel | null;
   alwaysProxy: boolean;
   ambient: boolean;
+  /** Lighter playback for slow devices: small buffers, quality capped to the player size. */
+  lite?: boolean;
   /** Name of the TV we're casting to; local playback stops while set. */
   castingTo?: string | null;
   onStopCast?: () => void;
@@ -95,6 +97,7 @@ export default function Player({
   channel,
   alwaysProxy,
   ambient,
+  lite,
   castingTo,
   onStopCast,
   mini,
@@ -233,9 +236,31 @@ export default function Player({
         return;
       }
 
-      const hls = new HlsLib({ enableWorker: true, lowLatencyMode: true, backBufferLength: 30 });
+      const hls = new HlsLib(
+        lite
+          ? {
+              // A 0.5 GB TV can't hold a minute of 1080p video in memory, and decoding more
+              // pixels than the player shows wastes CPU. Keep ~10 s ahead, drop what's played.
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxBufferLength: 10,
+              maxMaxBufferLength: 20,
+              maxBufferSize: 20 * 1000 * 1000,
+              backBufferLength: 0,
+              capLevelToPlayerSize: true,
+            }
+          : { enableWorker: true, lowLatencyMode: true, backBufferLength: 30 }
+      );
       hlsRef.current = hls;
       hls.on(HlsLib.Events.MANIFEST_PARSED, () => {
+        if (lite) {
+          // Slow TVs drop frames above ~540p. Auto stays at or below it; the quality menu can still go higher.
+          let cap = -1;
+          hls.levels.forEach((l, i) => {
+            if (l.height && l.height <= 540 && (cap < 0 || l.height >= hls.levels[cap].height)) cap = i;
+          });
+          if (cap >= 0) hls.autoLevelCapping = cap;
+        }
         emitTracks(hls);
         video.play().catch(() => {});
       });
@@ -296,7 +321,7 @@ export default function Player({
       teardown();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, alwaysProxy, retryKey, castingTo]);
+  }, [channel, alwaysProxy, retryKey, castingTo, lite]);
 
   // Ambient glow: paint a tiny, blurred copy of the picture behind the player.
   useEffect(() => {

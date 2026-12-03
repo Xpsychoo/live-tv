@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./features.css";
 import "./legacy.css";
+import "./lite.css";
 import { LEGACY_SCRIPT } from "./legacy-script";
 
 export const metadata: Metadata = {

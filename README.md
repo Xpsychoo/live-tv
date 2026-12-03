@@ -66,6 +66,14 @@ To install it on the TV:
 
 Voice search and casting are hidden inside the app because Android's WebView doesn't support them.
 
+### Budget and older TVs
+
+Many smart TVs have about 0.5 GB of RAM and a built-in browser engine from around 2018 (Chrome 66 on Android 9) that can't be updated. The site supports them in three ways:
+
+- **Older JavaScript:** `browserslist` in `package.json` converts newer syntax for older engines. Production builds use webpack (`next build --webpack`), because Turbopack's chunk loader needs `globalThis`, which these engines lack.
+- **Missing features:** [app/legacy-script.ts](app/legacy-script.ts) adds the browser functions these engines lack. [app/legacy.css](app/legacy.css) adds layout fallbacks that apply only on those engines.
+- **Lite mode:** it turns on by itself on devices with 2 GB of RAM or less, or with an old engine, and can be switched in the settings under the player. It keeps about 10 seconds of video buffered and caps automatic quality at 540p. It also turns off the ambient glow and animations, checks fewer channels at a time, and loads channel logos as small thumbnails through [wsrv.nl](https://wsrv.nl). On a 0.5 GB Android 9 TV, this cut dropped video frames from 39% to about 3%.
+
 ## Limitations
 
 - Many free streams go offline or are geo-blocked. When a stream is played through the proxy, it reaches the stream from the server region (Mumbai), not from your location.
