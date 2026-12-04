@@ -137,3 +137,7 @@
     max-height: calc(100vh - var(--topbar-h) - 3.5rem);
   }
 }
+
+.no-focus-visible .credit a.chai:focus {
+  color: #2a1606;
+}

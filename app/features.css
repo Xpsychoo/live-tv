@@ -697,3 +697,28 @@
     padding: 0.5rem 0.75rem;
   }
 }
+/* "Buy me a chai" button next to the credit. */
+.credit a.chai {
+  display: inline-block;
+  margin-left: 0.75rem;
+  padding: 0.35rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: #ff9a3d;
+  background: linear-gradient(135deg, #ffb347, #ff7a3d);
+  color: #2a1606;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(255, 122, 61, 0.25);
+}
+.credit a.chai:hover,
+.credit a.chai:focus-visible {
+  color: #2a1606;
+  box-shadow: 0 6px 18px rgba(255, 122, 61, 0.45);
+}
+@media (max-width: 480px) {
+  .credit a.chai {
+    display: table;
+    margin: 0.6rem auto 0;
+  }
+}
